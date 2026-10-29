@@ -52,23 +52,28 @@
 - Element Plus (UI 组件库)
 
 ### 后端
-- Java Spring Boot
+- Java 17
+- Spring Boot 3.x
 - MyBatis Plus (ORM)
 - JWT (认证)
 - Spring Security
 
 ### 数据库
-- MySQL
+- MySQL 8.x
 
 ### 视频存储
 - 本地服务器存储（192.168.1.101）
 - 视频文件存储路径：`/data/videos/`
+- 上传方式：单次 multipart 上传（前端选择文件 → 一次性上传到后端）
+- Nginx 配置：`client_max_body_size 500M`（支持最大 500MB 的视频）
+- 缩略图和时长生成：MVP 阶段跳过，后续迭代添加 ffmpeg 支持
 
 ### 部署环境
 - 服务器：192.168.1.101 (ARM 架构)
 - 操作系统：Linux
 - Web 服务器：Nginx (用于静态资源和反向代理)
 - 应用服务器：Spring Boot 内嵌 Tomcat
+- 数据库：MySQL 8（部署在同一台服务器 192.168.1.101）
 
 ## 4. 项目架构
 
@@ -189,19 +194,21 @@ CREATE TABLE messages (
 ### 用户相关 API
 - `POST /api/auth/register` - 注册
 - `POST /api/auth/login` - 登录
-- `GET /api/users/{id}` - 获取用户信息
-- `PUT /api/users/profile` - 更新用户资料
+- `GET /api/users/{id}` - 获取用户信息（免登录）
+- `PUT /api/users/profile` - 更新用户资料（需登录）
 
 ### 视频相关 API
-- `POST /api/videos/upload` - 上传视频
-- `GET /api/videos` - 获取视频列表
-- `GET /api/videos/{id}` - 获取视频详情
-- `GET /api/videos/{id}/stream` - 视频流播放
-- `GET /api/videos/search?q=keyword` - 搜索视频
+- `POST /api/videos/upload` - 上传视频（需登录）
+- `GET /api/videos` - 获取视频列表（免登录）
+- `GET /api/videos/{id}` - 获取视频详情（免登录）
+- `GET /api/videos/{id}/stream` - 视频流播放（免登录，支持 HTTP Range 请求）
+- `GET /api/videos/search?q=keyword` - 搜索视频（免登录，MVP 阶段使用 LIKE）
 
 ### 私信相关 API
-- `POST /api/messages` - 发送私信
+- `POST /api/messages` - 发送私信（需登录）
 - `GET /api/messages/{userId}` - 获取与某用户的聊天记录
+- `GET /api/messages/unread` - 获取未读消息数
+- 私信方式：轮询（前端每 5 秒请求一次 `GET /api/messages/unread` 检查新消息）
 
 ## 7. 开发章节划分
 
@@ -233,10 +240,11 @@ CREATE TABLE messages (
 
 **任务**：
 1. 设计视频表结构
-2. 实现视频上传接口
-3. 实现视频文件存储
+2. 实现视频上传接口（单次 multipart 上传，最大 500MB）
+3. 实现视频文件存储到服务器 `/data/videos/`
 4. 实现视频信息保存到数据库
-5. 前端上传页面
+5. 缩略图和时长生成：MVP 阶段跳过，后续迭代添加 ffmpeg 支持
+6. 前端上传页面
 
 ### 第四章：视频播放与列表
 **目标**：实现视频播放、列表展示
@@ -313,14 +321,16 @@ CREATE TABLE messages (
 
 ### 安全约束
 - 密码必须加密存储（使用 BCrypt）
-- 使用 JWT 进行认证
+- 使用 JWT 进行认证（观看视频、浏览首页免登录；上传、私信、个人主页需登录）
 - 防止 SQL 注入（使用 MyBatis Plus）
-- 文件上传验证（文件类型、大小）
+- 文件上传验证（文件类型、大小，最大 500MB）
+- 视频流播放支持 HTTP Range 请求（支持拖动进度条）
 
 ### 性能约束
 - 视频文件不存储到数据库，只存储路径
-- 列表接口使用分页
-- 首页推荐使用缓存
+- 列表接口使用分页（每页 20 条）
+- 首页推荐使用缓存（缓存热门视频列表，5 分钟过期）
+- 搜索功能：MVP 阶段使用 LIKE，后续迭代升级为全文索引
 
 ### 代码规范
 - 遵循阿里巴巴 Java 开发规范
