@@ -1,0 +1,134 @@
+package com.videosite.service;
+
+import com.videosite.common.JwtUtil;
+import com.videosite.dto.LoginRequest;
+import com.videosite.dto.LoginResponse;
+import com.videosite.dto.RegisterRequest;
+import com.videosite.entity.User;
+import com.videosite.mapper.UserMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+class UserServiceTest {
+
+    private static final String SECRET = "myVideoSiteSecretKey1234567890123456789012345678901234567890";
+    private static final long EXPIRATION = 86400000L;
+
+    @Mock
+    private UserMapper userMapper;
+
+    private UserService userService;
+    private BCryptPasswordEncoder passwordEncoder;
+    private JwtUtil jwtUtil;
+
+    @BeforeEach
+    void setUp() {
+        passwordEncoder = new BCryptPasswordEncoder();
+        jwtUtil = new JwtUtil(SECRET, EXPIRATION);
+        userService = new UserService(userMapper, passwordEncoder, jwtUtil);
+    }
+
+    @Test
+    @DisplayName("register creates user with BCrypt-encrypted password")
+    void test_register_createsUserWithEncryptedPassword() {
+        RegisterRequest request = new RegisterRequest();
+        request.setUsername("testuser");
+        request.setPassword("123456");
+        request.setEmail("t**t@test.com");
+
+        when(userMapper.selectOne(any())).thenReturn(null);
+        when(userMapper.insert(any(User.class))).thenReturn(1);
+
+        userService.register(request);
+
+        ArgumentCaptor<User> userCaptor = ArgumentCaptor.forClass(User.class);
+        verify(userMapper).insert(userCaptor.capture());
+        User insertedUser = userCaptor.getValue();
+        assertEquals("testuser", insertedUser.getUsername());
+        assertEquals("t**t@test.com", insertedUser.getEmail());
+        assertNotEquals("123456", insertedUser.getPassword(),
+                "Password should be BCrypt-encrypted, not plaintext");
+        assertTrue(passwordEncoder.matches("123456", insertedUser.getPassword()),
+                "BCrypt-encrypted password should match original");
+    }
+
+    @Test
+    @DisplayName("register throws IllegalArgumentException when username already exists")
+    void test_register_duplicateUsername_throwsException() {
+        RegisterRequest request = new RegisterRequest();
+        request.setUsername("existinguser");
+        request.setPassword("123456");
+
+        when(userMapper.selectOne(any())).thenReturn(new User());
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> userService.register(request));
+        assertEquals("用户名已存在", exception.getMessage());
+        verify(userMapper, never()).insert(any(User.class));
+    }
+
+    @Test
+    @DisplayName("login returns LoginResponse with JWT token for valid credentials")
+    void test_login_returnsTokenForValidCredentials() {
+        User user = new User();
+        user.setId(1L);
+        user.setUsername("testuser");
+        user.setPassword(passwordEncoder.encode("123456"));
+
+        LoginRequest request = new LoginRequest();
+        request.setUsername("testuser");
+        request.setPassword("123456");
+
+        when(userMapper.selectOne(any())).thenReturn(user);
+
+        LoginResponse response = userService.login(request);
+
+        assertNotNull(response.getToken());
+        assertEquals(1L, response.getUserId());
+        assertEquals("testuser", response.getUsername());
+    }
+
+    @Test
+    @DisplayName("login throws IllegalArgumentException when user does not exist")
+    void test_login_userNotFound_throwsException() {
+        LoginRequest request = new LoginRequest();
+        request.setUsername("nonexistent");
+        request.setPassword("123456");
+
+        when(userMapper.selectOne(any())).thenReturn(null);
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> userService.login(request));
+        assertEquals("用户不存在", exception.getMessage());
+    }
+
+    @Test
+    @DisplayName("login throws IllegalArgumentException when password is wrong")
+    void test_login_wrongPassword_throwsException() {
+        User user = new User();
+        user.setId(1L);
+        user.setUsername("testuser");
+        user.setPassword(passwordEncoder.encode("correctpassword"));
+
+        LoginRequest request = new LoginRequest();
+        request.setUsername("testuser");
+        request.setPassword("wrongpassword");
+
+        when(userMapper.selectOne(any())).thenReturn(user);
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> userService.login(request));
+        assertEquals("密码错误", exception.getMessage());
+    }
+}
