@@ -1,0 +1,18 @@
+[Unit]
+Description=Video Site Backend
+After=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/video-site
+ExecStart=/usr/bin/java -jar /opt/video-site/video-site-1.0.0.jar --spring.profiles.active=prod
+Environment=MYSQL_PASSWORD=${MYSQL_PASSWORD}
+Environment=JWT_SECRET=${JWT_SECRET}
+Restart=always
+RestartSec=10
+StandardOutput=append:/opt/video-site/app.log
+StandardError=append:/opt/video-site/app.log
+
+[Install]
+WantedBy=multi-user.target
