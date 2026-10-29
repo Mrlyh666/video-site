@@ -17,6 +17,12 @@ const routes = [
     name: 'Register',
     component: () => import('../views/Register.vue'),
     meta: { requiresAuth: false }
+  },
+  {
+    path: '/user/:id',
+    name: 'UserProfile',
+    component: () => import('../views/UserProfile.vue'),
+    meta: { requiresAuth: true }
   }
 ]
 
