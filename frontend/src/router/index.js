@@ -23,6 +23,12 @@ const routes = [
     name: 'UserProfile',
     component: () => import('../views/UserProfile.vue'),
     meta: { requiresAuth: true }
+  },
+  {
+    path: '/upload',
+    name: 'Upload',
+    component: () => import('../views/Upload.vue'),
+    meta: { requiresAuth: true }
   }
 ]
 

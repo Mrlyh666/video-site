@@ -5,7 +5,8 @@
       <div class="nav">
         <template v-if="userStore.isLoggedIn">
           <span class="welcome">欢迎, {{ userStore.username }}</span>
-          <el-button size="small" @click="router.push('/profile')">个人主页</el-button>
+          <el-button size="small" type="success" @click="router.push('/upload')">上传视频</el-button>
+          <el-button size="small" @click="router.push(`/user/${userStore.userId}`)">个人主页</el-button>
           <el-button size="small" type="danger" @click="handleLogout">退出</el-button>
         </template>
         <template v-else>
