@@ -175,6 +175,7 @@ public class VideoService {
             resp.setThumbnail(video.getThumbnail());
             resp.setUploaderId(video.getUploaderId());
             resp.setUploaderName(uploader != null ? uploader.getUsername() : null);
+            resp.setUploaderAvatar(uploader != null ? uploader.getAvatar() : null);
             resp.setViews(video.getViews());
             resp.setLikes(video.getLikes());
             resp.setDuration(video.getDuration());

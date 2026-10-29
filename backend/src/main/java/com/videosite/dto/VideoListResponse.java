@@ -12,6 +12,7 @@ public class VideoListResponse {
     private String thumbnail;
     private Long uploaderId;
     private String uploaderName;
+    private String uploaderAvatar;
     private Integer views;
     private Integer likes;
     private Integer duration;

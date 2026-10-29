@@ -94,6 +94,7 @@ class UserServiceTest {
         user.setId(1L);
         user.setUsername("testuser");
         user.setPassword(passwordEncoder.encode("123456"));
+        user.setAvatar("/avatars/test.png");
 
         LoginRequest request = new LoginRequest();
         request.setUsername("testuser");
@@ -106,6 +107,7 @@ class UserServiceTest {
         assertNotNull(response.getToken());
         assertEquals(1L, response.getUserId());
         assertEquals("testuser", response.getUsername());
+        assertEquals("/avatars/test.png", response.getAvatar());
     }
 
     @Test

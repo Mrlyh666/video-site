@@ -82,6 +82,7 @@ public class UserService {
         response.setToken(token);
         response.setUserId(user.getId());
         response.setUsername(user.getUsername());
+        response.setAvatar(user.getAvatar());
         return response;
     }
 

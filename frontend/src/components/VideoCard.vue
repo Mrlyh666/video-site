@@ -10,7 +10,11 @@
     <div class="info">
       <h3 class="title">{{ video.title }}</h3>
       <div class="uploader" @click.stop="$router.push(`/user/${video.uploaderId}`)">
-        {{ video.uploaderName || '未知用户' }}
+        <el-avatar :size="20" class="uploader-avatar">
+          <img v-if="video.uploaderAvatar" :src="video.uploaderAvatar" class="avatar-img" />
+          <template v-else>{{ (video.uploaderName || '?').charAt(0).toUpperCase() }}</template>
+        </el-avatar>
+        <span class="uploader-name">{{ video.uploaderName || '未知用户' }}</span>
       </div>
       <div class="stats">
         <span class="views">▶ {{ formatViews(video.views) }}</span>
@@ -117,8 +121,30 @@ function formatTime(createdAt) {
   color: #9499a0;
   margin-bottom: 4px;
   cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 .uploader:hover {
+  color: #fb7299;
+}
+.uploader-avatar {
+  flex-shrink: 0;
+  background: #fb7299;
+  color: #fff;
+  font-size: 11px;
+}
+.avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.uploader-name {
+  font-size: 12px;
+  color: #9499a0;
+}
+.uploader:hover .uploader-name {
   color: #fb7299;
 }
 .stats {

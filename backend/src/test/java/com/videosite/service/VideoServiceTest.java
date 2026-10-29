@@ -146,10 +146,12 @@ class VideoServiceTest {
         User uploader1 = new User();
         uploader1.setId(1L);
         uploader1.setUsername("uploader1");
+        uploader1.setAvatar("/avatars/a1.png");
 
         User uploader2 = new User();
         uploader2.setId(2L);
         uploader2.setUsername("uploader2");
+        uploader2.setAvatar("/avatars/a2.png");
 
         doAnswer(invocation -> {
             Page<Video> page = invocation.getArgument(0);
@@ -169,11 +171,13 @@ class VideoServiceTest {
         VideoListResponse res1 = result.getRecords().get(0);
         assertEquals("Video 1", res1.getTitle());
         assertEquals("uploader1", res1.getUploaderName());
+        assertEquals("/avatars/a1.png", res1.getUploaderAvatar());
         assertEquals(100, res1.getViews());
 
         VideoListResponse res2 = result.getRecords().get(1);
         assertEquals("Video 2", res2.getTitle());
         assertEquals("uploader2", res2.getUploaderName());
+        assertEquals("/avatars/a2.png", res2.getUploaderAvatar());
     }
 
     @Test

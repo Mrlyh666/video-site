@@ -24,7 +24,8 @@
             <el-button size="small" @click="router.push('/messages')">私信</el-button>
             <el-button type="primary" size="small" @click="router.push('/upload')">投稿</el-button>
             <el-avatar :size="32" class="avatar" @click="router.push(`/user/${userStore.userId}`)">
-              {{ userStore.username.charAt(0).toUpperCase() }}
+              <img v-if="userStore.avatar" :src="userStore.avatar" class="avatar-img" />
+              <template v-else>{{ userStore.username.charAt(0).toUpperCase() }}</template>
             </el-avatar>
             <span class="username">{{ userStore.username }}</span>
             <el-button text size="small" @click="handleLogout">退出</el-button>
@@ -180,6 +181,12 @@ onMounted(fetchVideos)
 }
 .avatar {
   cursor: pointer;
+}
+.avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 .username {
   font-size: 14px;

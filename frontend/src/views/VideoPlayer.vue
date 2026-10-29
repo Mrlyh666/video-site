@@ -24,7 +24,8 @@
         <!-- 上传者信息 -->
         <div class="uploader-section">
           <el-avatar :size="48" class="uploader-avatar">
-            {{ (video.uploaderName || '?').charAt(0).toUpperCase() }}
+            <img v-if="video.uploaderAvatar" :src="video.uploaderAvatar" class="avatar-img" />
+            <template v-else>{{ (video.uploaderName || '?').charAt(0).toUpperCase() }}</template>
           </el-avatar>
           <div class="uploader-info">
             <span class="uploader-name" @click="goUserProfile">
@@ -53,7 +54,13 @@
           </div>
           <div class="related-info">
             <span class="related-title">{{ v.title }}</span>
-            <span class="related-uploader">{{ v.uploaderName || '未知用户' }}</span>
+            <div class="related-uploader" @click.stop="goToUser(v.uploaderId)">
+              <el-avatar :size="16" class="related-avatar">
+                <img v-if="v.uploaderAvatar" :src="v.uploaderAvatar" class="avatar-img" />
+                <template v-else>{{ (v.uploaderName || '?').charAt(0).toUpperCase() }}</template>
+              </el-avatar>
+              <span>{{ v.uploaderName || '未知用户' }}</span>
+            </div>
             <span class="related-views">▶ {{ formatViews(v.views) }} · {{ formatTime(v.createdAt) }}</span>
           </div>
         </div>
@@ -127,6 +134,10 @@ async function fetchRelatedVideos() {
 
 function goToVideo(id) {
   router.push(`/video/${id}`)
+}
+
+function goToUser(userId) {
+  router.push(`/user/${userId}`)
 }
 
 function goMessages() {
@@ -216,6 +227,13 @@ watch(() => route.params.id, () => {
   color: #fff;
   font-size: 20px;
   font-weight: bold;
+  flex-shrink: 0;
+}
+.avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 .uploader-info {
   flex: 1;
@@ -317,6 +335,19 @@ watch(() => route.params.id, () => {
 .related-uploader {
   font-size: 12px;
   color: #9499a0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+.related-uploader:hover {
+  color: #fb7299;
+}
+.related-avatar {
+  flex-shrink: 0;
+  background: #fb7299;
+  color: #fff;
+  font-size: 9px;
 }
 .related-views {
   font-size: 12px;

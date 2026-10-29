@@ -14,16 +14,17 @@
           :class="{ active: conv.otherUserId === selectedUserId }"
           @click="openConversation(conv.otherUserId)"
         >
-          <el-avatar :size="40" class="conv-avatar">
-            {{ (conv.otherUserName || '?').charAt(0).toUpperCase() }}
+          <el-avatar :size="42" class="conv-avatar">
+            <img v-if="conv.otherUserAvatar" :src="conv.otherUserAvatar" class="avatar-img" />
+            <template v-else>{{ (conv.otherUserName || '?').charAt(0).toUpperCase() }}</template>
           </el-avatar>
           <div class="conv-info">
             <div class="conv-top">
-              <span class="conv-name">{{ conv.otherUserName || '未知用户' }}</span>
+              <span class="conv-name">{{ conv.otherUserName || '用户' + conv.otherUserId }}</span>
               <span class="conv-time">{{ formatTime(conv.lastMessageTime) }}</span>
             </div>
             <div class="conv-bottom">
-              <span class="conv-last-msg">{{ conv.lastMessageContent }}</span>
+              <span class="conv-last-msg">{{ conv.lastMessageContent || '开始对话吧' }}</span>
               <span class="conv-unread" v-if="conv.unreadCount > 0">{{ conv.unreadCount }}</span>
             </div>
           </div>
@@ -39,23 +40,42 @@
       <template v-if="selectedUserId">
         <!-- 聊天头部 -->
         <div class="chat-header">
-          <el-avatar :size="32" class="chat-avatar">
-            {{ (currentConversation?.otherUserName || '?').charAt(0).toUpperCase() }}
+          <el-avatar :size="36" class="chat-avatar">
+            <img v-if="otherUserAvatar" :src="otherUserAvatar" class="avatar-img" />
+            <template v-else>{{ (otherUserName || '?').charAt(0).toUpperCase() }}</template>
           </el-avatar>
-          <span class="chat-title">{{ currentConversation?.otherUserName || '聊天' }}</span>
+          <span class="chat-title">{{ otherUserName || '聊天' }}</span>
         </div>
 
         <!-- 消息列表 -->
         <div class="message-list" ref="messageList" v-loading="loadingMessages">
-          <div
-            v-for="msg in messages"
-            :key="msg.id"
-            class="message-bubble"
-            :class="{ 'mine': msg.senderId === userStore.userId }"
-          >
-            <div class="msg-content">{{ msg.content }}</div>
-            <div class="msg-time">{{ formatMsgTime(msg.createdAt) }}</div>
-          </div>
+          <template v-for="msg in messages" :key="msg.id">
+            <div
+              class="message-row"
+              :class="{ 'mine': msg.senderId === userStore.userId }"
+            >
+              <el-avatar
+                :size="36"
+                class="msg-avatar"
+                v-if="msg.senderId !== userStore.userId"
+              >
+                <img v-if="otherUserAvatar" :src="otherUserAvatar" class="avatar-img" />
+                <template v-else>{{ (otherUserName || '?').charAt(0).toUpperCase() }}</template>
+              </el-avatar>
+              <div class="msg-body">
+                <div class="msg-bubble">{{ msg.content }}</div>
+                <div class="msg-time">{{ formatMsgTime(msg.createdAt) }}</div>
+              </div>
+              <el-avatar
+                :size="36"
+                class="msg-avatar"
+                v-if="msg.senderId === userStore.userId"
+              >
+                <img v-if="userStore.avatar" :src="userStore.avatar" class="avatar-img" />
+                <template v-else>{{ userStore.username.charAt(0).toUpperCase() }}</template>
+              </el-avatar>
+            </div>
+          </template>
           <div v-if="!loadingMessages && messages.length === 0" class="msg-empty">
             暂无消息，发送第一条吧
           </div>
@@ -85,7 +105,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import request from '../api/request'
@@ -101,7 +121,6 @@ const loadingConversations = ref(false)
 const totalUnread = ref(0)
 
 const selectedUserId = ref(null)
-const currentConversation = ref(null)
 const messages = ref([])
 const loadingMessages = ref(false)
 const messageText = ref('')
@@ -109,13 +128,24 @@ const messageList = ref(null)
 
 let pollTimer = null
 
+const currentConversation = computed(() => {
+  return conversations.value.find(c => c.otherUserId === selectedUserId.value)
+})
+
+const otherUserName = computed(() => {
+  return currentConversation.value?.otherUserName || null
+})
+
+const otherUserAvatar = computed(() => {
+  return currentConversation.value?.otherUserAvatar || null
+})
+
 async function fetchConversations() {
   loadingConversations.value = true
   try {
     const res = await request.get('/messages/conversations')
     conversations.value = res.data || []
     totalUnread.value = conversations.value.reduce((sum, c) => sum + (c.unreadCount || 0), 0)
-    // Auto-select first conversation
     if (!selectedUserId.value && conversations.value.length > 0) {
       openConversation(conversations.value[0].otherUserId)
     }
@@ -128,7 +158,6 @@ async function fetchConversations() {
 
 async function openConversation(userId) {
   selectedUserId.value = userId
-  currentConversation.value = conversations.value.find(c => c.otherUserId === userId)
   loadingMessages.value = true
   try {
     const res = await request.get(`/messages/${userId}`)
@@ -151,12 +180,10 @@ async function sendMessage() {
       content: content
     })
     messageText.value = ''
-    // Refetch messages
     const res = await request.get(`/messages/${selectedUserId.value}`)
     messages.value = res.data.records || []
     await nextTick()
     scrollToBottom()
-    // Refetch conversations
     fetchConversations()
   } catch (e) {
     ElMessage.error('发送失败')
@@ -186,17 +213,14 @@ function formatMsgTime(createdAt) {
   return `${date.getHours().toString().padStart(2, '0')}:${date.getMinutes().toString().padStart(2, '0')}`
 }
 
-// Poll every 5 seconds
 function startPolling() {
   pollTimer = setInterval(async () => {
     await fetchConversations()
-    // If a conversation is open, refresh messages too
     if (selectedUserId.value) {
       try {
         const res = await request.get(`/messages/${selectedUserId.value}`)
         const newMessages = res.data.records || []
-        const oldLen = messages.value.length
-        if (newMessages.length !== oldLen) {
+        if (newMessages.length !== messages.value.length) {
           messages.value = newMessages
           nextTick(scrollToBottom)
         }
@@ -209,13 +233,10 @@ function startPolling() {
 
 onMounted(async () => {
   await fetchConversations()
-  // If navigated with ?to=userId, auto-open that conversation
   const to = route.query.to
   if (to) {
     const targetUserId = Number(to)
     if (!conversations.value.find(c => c.otherUserId === targetUserId)) {
-      // No existing conversation — create a placeholder so it appears in the list
-      // The chat window will still work (getConversation returns empty page)
       conversations.value.unshift({
         otherUserId: targetUserId,
         otherUserName: null,
@@ -224,6 +245,16 @@ onMounted(async () => {
         lastMessageTime: null,
         unreadCount: 0
       })
+      // Fetch user info for the placeholder conversation
+      try {
+        const res = await request.get(`/users/${targetUserId}`)
+        const u = res.data
+        const conv = conversations.value[0]
+        conv.otherUserName = u.username
+        conv.otherUserAvatar = u.avatar
+      } catch (e) {
+        // ignore
+      }
     }
     openConversation(targetUserId)
   } else if (conversations.value.length > 0) {
@@ -242,6 +273,14 @@ onUnmounted(() => {
   display: flex;
   height: calc(100vh - 56px);
   background: #f4f5f7;
+}
+
+/* 头像内图片 */
+.avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 /* 左侧对话列表 */
@@ -294,9 +333,9 @@ onUnmounted(() => {
   background: #fff0f3;
 }
 .conv-avatar {
+  flex-shrink: 0;
   background: #fb7299;
   color: #fff;
-  flex-shrink: 0;
 }
 .conv-info {
   flex: 1;
@@ -362,6 +401,7 @@ onUnmounted(() => {
   border-bottom: 1px solid #e8e9eb;
 }
 .chat-avatar {
+  flex-shrink: 0;
   background: #fb7299;
   color: #fff;
 }
@@ -376,35 +416,57 @@ onUnmounted(() => {
   padding: 20px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 16px;
+  background: #f4f5f7;
 }
-.message-bubble {
-  max-width: 70%;
+
+/* Bilibili 风格消息行 */
+.message-row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.message-row.mine {
+  flex-direction: row-reverse;
+}
+.msg-avatar {
+  flex-shrink: 0;
+  background: #fb7299;
+  color: #fff;
+  font-size: 14px;
+}
+.message-row.mine .msg-avatar {
+  background: #fb7299;
+}
+.msg-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 60%;
+}
+.message-row.mine .msg-body {
+  align-items: flex-end;
+}
+.msg-bubble {
   padding: 10px 14px;
   border-radius: 12px;
   font-size: 14px;
   line-height: 20px;
   word-break: break-word;
-}
-.message-bubble.mine {
-  align-self: flex-end;
-  background: #fb7299;
-  color: #fff;
-  border-bottom-right-radius: 4px;
-}
-.message-bubble:not(.mine) {
-  align-self: flex-start;
-  background: #f4f5f7;
+  background: #fff;
   color: #18191c;
   border-bottom-left-radius: 4px;
 }
-.msg-content {
-  margin-bottom: 4px;
+.message-row.mine .msg-bubble {
+  background: #fb7299;
+  color: #fff;
+  border-bottom-left-radius: 12px;
+  border-bottom-right-radius: 4px;
 }
 .msg-time {
   font-size: 11px;
-  opacity: 0.6;
-  text-align: right;
+  color: #c0c4cc;
+  padding: 0 4px;
 }
 .msg-empty {
   text-align: center;
@@ -418,12 +480,15 @@ onUnmounted(() => {
   display: flex;
   gap: 12px;
   align-items: flex-end;
+  background: #fff;
 }
 .message-input-area .el-input {
   flex: 1;
 }
 .message-input-area .el-button {
   flex-shrink: 0;
+  border-radius: 20px;
+  height: 36px;
 }
 .chat-placeholder {
   flex: 1;
