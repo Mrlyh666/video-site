@@ -11,10 +11,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.io.IOException;
+import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -29,6 +34,9 @@ class UserServiceTest {
     @Mock
     private UserMapper userMapper;
 
+    @TempDir
+    Path tempDir;
+
     private UserService userService;
     private BCryptPasswordEncoder passwordEncoder;
     private JwtUtil jwtUtil;
@@ -37,7 +45,7 @@ class UserServiceTest {
     void setUp() {
         passwordEncoder = new BCryptPasswordEncoder();
         jwtUtil = new JwtUtil(SECRET, EXPIRATION);
-        userService = new UserService(userMapper, passwordEncoder, jwtUtil);
+        userService = new UserService(userMapper, passwordEncoder, jwtUtil, tempDir.toString());
     }
 
     @Test
@@ -196,5 +204,58 @@ class UserServiceTest {
                 () -> userService.updateProfile(999L, request));
         assertEquals("用户不存在", exception.getMessage());
         verify(userMapper, never()).updateById(any(User.class));
+    }
+
+    // ===== uploadAvatar tests =====
+
+    @Test
+    @DisplayName("uploadAvatar with valid image returns avatar URL")
+    void test_uploadAvatar_validImage() throws IOException {
+        MultipartFile file = mock(MultipartFile.class);
+        when(file.isEmpty()).thenReturn(false);
+        when(file.getSize()).thenReturn(1024L);
+        when(file.getOriginalFilename()).thenReturn("avatar.jpg");
+
+        String url = userService.uploadAvatar(1L, file);
+
+        assertNotNull(url);
+        assertTrue(url.startsWith("/avatars/"));
+        assertTrue(url.endsWith(".jpg"));
+    }
+
+    @Test
+    @DisplayName("uploadAvatar with empty file throws IllegalArgumentException")
+    void test_uploadAvatar_emptyFile() throws IOException {
+        MultipartFile file = mock(MultipartFile.class);
+        when(file.isEmpty()).thenReturn(true);
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> userService.uploadAvatar(1L, file));
+        assertEquals("文件不能为空", exception.getMessage());
+    }
+
+    @Test
+    @DisplayName("uploadAvatar with wrong file type throws IllegalArgumentException")
+    void test_uploadAvatar_wrongFileType() throws IOException {
+        MultipartFile file = mock(MultipartFile.class);
+        when(file.isEmpty()).thenReturn(false);
+        when(file.getSize()).thenReturn(1024L);
+        when(file.getOriginalFilename()).thenReturn("avatar.txt");
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> userService.uploadAvatar(1L, file));
+        assertEquals("不支持的图片格式", exception.getMessage());
+    }
+
+    @Test
+    @DisplayName("uploadAvatar with file too large throws IllegalArgumentException")
+    void test_uploadAvatar_fileTooLarge() throws IOException {
+        MultipartFile file = mock(MultipartFile.class);
+        when(file.isEmpty()).thenReturn(false);
+        when(file.getSize()).thenReturn(10L * 1024 * 1024); // 10MB > 5MB limit
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> userService.uploadAvatar(1L, file));
+        assertEquals("文件大小超过5MB限制", exception.getMessage());
     }
 }

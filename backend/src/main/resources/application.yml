@@ -30,6 +30,9 @@ jwt:
 video:
   upload-path: uploads/videos/
 
+avatar:
+  upload-path: uploads/avatars/
+
 logging:
   level:
     com.videosite: debug

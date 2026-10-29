@@ -18,6 +18,10 @@ Thumbs.db
 backend/uploads/videos/*
 !backend/uploads/videos/.gitkeep
 
+# Uploaded avatars (dev environment)
+backend/uploads/avatars/*
+!backend/uploads/avatars/.gitkeep
+
 # Logs
 *.log
 

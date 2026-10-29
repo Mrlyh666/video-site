@@ -17,6 +17,10 @@ export default defineConfig({
       '/videos': {
         target: 'http://localhost:8080',
         changeOrigin: true
+      },
+      '/avatars': {
+        target: 'http://localhost:8080',
+        changeOrigin: true
       }
     }
   },

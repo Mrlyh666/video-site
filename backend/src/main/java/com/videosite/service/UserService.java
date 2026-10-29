@@ -8,8 +8,17 @@ import com.videosite.dto.RegisterRequest;
 import com.videosite.dto.UserProfileRequest;
 import com.videosite.entity.User;
 import com.videosite.mapper.UserMapper;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.Set;
+import java.util.UUID;
 
 @Service
 public class UserService {
@@ -17,11 +26,17 @@ public class UserService {
     private final UserMapper userMapper;
     private final BCryptPasswordEncoder passwordEncoder;
     private final JwtUtil jwtUtil;
+    private final String avatarUploadPath;
 
-    public UserService(UserMapper userMapper, BCryptPasswordEncoder passwordEncoder, JwtUtil jwtUtil) {
+    private static final long MAX_AVATAR_SIZE = 5L * 1024 * 1024; // 5MB
+    private static final Set<String> ALLOWED_AVATAR_EXTENSIONS = Set.of("jpg", "jpeg", "png", "gif", "webp");
+
+    public UserService(UserMapper userMapper, BCryptPasswordEncoder passwordEncoder, JwtUtil jwtUtil,
+                       @Value("${avatar.upload-path:uploads/avatars/}") String avatarUploadPath) {
         this.userMapper = userMapper;
         this.passwordEncoder = passwordEncoder;
         this.jwtUtil = jwtUtil;
+        this.avatarUploadPath = avatarUploadPath;
     }
 
     /**
@@ -97,5 +112,47 @@ public class UserService {
             user.setBio(request.getBio());
         }
         userMapper.updateById(user);
+    }
+
+    /**
+     * Upload an avatar image file.
+     * Validates file type and size, stores the file on disk, and returns the URL.
+     *
+     * @param file the uploaded image file
+     * @return avatar URL like "/avatars/xxx.png"
+     * @throws IllegalArgumentException if file is empty, type is invalid, or size exceeds limit
+     * @throws IOException if file storage fails
+     */
+    public String uploadAvatar(Long userId, MultipartFile file) throws IOException {
+        // 1. Validate file not empty
+        if (file.isEmpty()) {
+            throw new IllegalArgumentException("文件不能为空");
+        }
+
+        // 2. Validate file size
+        if (file.getSize() > MAX_AVATAR_SIZE) {
+            throw new IllegalArgumentException("文件大小超过5MB限制");
+        }
+
+        // 3. Validate file type
+        String originalFilename = file.getOriginalFilename();
+        if (originalFilename == null) {
+            throw new IllegalArgumentException("文件名不能为空");
+        }
+        String extension = originalFilename.substring(originalFilename.lastIndexOf(".") + 1).toLowerCase();
+        if (!ALLOWED_AVATAR_EXTENSIONS.contains(extension)) {
+            throw new IllegalArgumentException("不支持的图片格式");
+        }
+
+        // 4. Generate unique filename
+        String uniqueFilename = UUID.randomUUID() + "." + extension;
+
+        // 5. Write file to disk
+        Path filePath = Paths.get(avatarUploadPath, uniqueFilename);
+        Files.createDirectories(filePath.getParent());
+        file.transferTo(filePath);
+
+        // 6. Return URL
+        return "/avatars/" + uniqueFilename;
     }
 }
