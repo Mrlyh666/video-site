@@ -32,6 +32,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/videos/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/users/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/videos/**").permitAll()
+                .requestMatchers(HttpMethod.GET, "/thumbnails/**").permitAll()
                 .anyRequest().authenticated()
             )
             .exceptionHandling(ex -> ex

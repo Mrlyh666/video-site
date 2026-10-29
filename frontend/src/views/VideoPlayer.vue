@@ -7,6 +7,7 @@
           ref="videoPlayer"
           class="video-player"
           :src="videoUrl"
+          :poster="video.thumbnail || ''"
           controls
           preload="metadata"
         ></video>

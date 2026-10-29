@@ -9,12 +9,18 @@ import com.videosite.entity.User;
 import com.videosite.entity.Video;
 import com.videosite.mapper.UserMapper;
 import com.videosite.mapper.VideoMapper;
+import org.jcodec.api.FrameGrab;
+import org.jcodec.common.model.Picture;
+import org.jcodec.scale.AWTUtil;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -81,22 +87,64 @@ public class VideoService {
         Files.createDirectories(filePath.getParent());
         file.transferTo(filePath);
 
-        // 6. Build Video object
+        // 6. Generate thumbnail (best-effort, skip if fails)
+        String thumbnailUrl = generateThumbnail(filePath, uniqueFilename);
+
+        // 7. Build Video object
         Video video = new Video();
         video.setTitle(title);
         video.setDescription(description);
         video.setFilename(uniqueFilename);
         video.setUrl("/videos/" + uniqueFilename);
+        video.setThumbnail(thumbnailUrl);
         video.setUploaderId(uploaderId);
         video.setFileSize(file.getSize());
         videoMapper.insert(video);
 
-        // 7. Return response
+        // 8. Return response
         VideoUploadResponse response = new VideoUploadResponse();
         response.setVideoId(video.getId());
         response.setFilename(uniqueFilename);
         response.setUrl(video.getUrl());
         return response;
+    }
+
+    /**
+     * Generate a thumbnail from a video file using JCodec.
+     * Extracts the first frame and saves it as PNG.
+     * Best-effort: returns null if thumbnail generation fails.
+     *
+     * @param videoPath     path to the video file
+     * @param videoFilename original video filename (for deriving thumbnail name)
+     * @return thumbnail URL like "/thumbnails/xxx.png", or null if failed
+     */
+    private String generateThumbnail(Path videoPath, String videoFilename) {
+        try {
+            String thumbFilename = "thumb_" + UUID.randomUUID() + ".png";
+            Path thumbDir = Paths.get(uploadPath, "thumbnails");
+            Files.createDirectories(thumbDir);
+            Path thumbPath = thumbDir.resolve(thumbFilename);
+
+            // Try multiple frame positions for robustness
+            Picture picture = null;
+            try {
+                picture = FrameGrab.getFrameAtSec(videoPath.toFile(), 1.0);
+            } catch (Exception ignored) {
+                // Fall through to frame 0
+            }
+            if (picture == null) {
+                picture = FrameGrab.getFrameFromFile(videoPath.toFile(), 0);
+            }
+            if (picture == null) {
+                return null;
+            }
+            BufferedImage image = AWTUtil.toBufferedImage(picture);
+            ImageIO.write(image, "png", thumbPath.toFile());
+
+            return "/thumbnails/" + thumbFilename;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     /**

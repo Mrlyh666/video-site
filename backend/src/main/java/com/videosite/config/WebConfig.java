@@ -18,5 +18,9 @@ public class WebConfig implements WebMvcConfigurer {
         String absolutePath = Paths.get(uploadPath).toAbsolutePath().toString();
         registry.addResourceHandler("/videos/**")
                 .addResourceLocations("file:" + absolutePath + "/");
+
+        String thumbPath = Paths.get(uploadPath, "thumbnails").toAbsolutePath().toString();
+        registry.addResourceHandler("/thumbnails/**")
+                .addResourceLocations("file:" + thumbPath + "/");
     }
 }
