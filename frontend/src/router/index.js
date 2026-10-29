@@ -34,6 +34,12 @@ const routes = [
     path: '/video/:id',
     name: 'VideoPlayer',
     component: () => import('../views/VideoPlayer.vue')
+  },
+  {
+    path: '/messages',
+    name: 'Messages',
+    component: () => import('../views/Messages.vue'),
+    meta: { requiresAuth: true }
   }
 ]
 

@@ -21,6 +21,7 @@
         </div>
         <div class="header-actions">
           <template v-if="userStore.isLoggedIn">
+            <el-button size="small" @click="router.push('/messages')">私信</el-button>
             <el-button type="primary" size="small" @click="router.push('/upload')">投稿</el-button>
             <el-avatar :size="32" class="avatar" @click="router.push(`/user/${userStore.userId}`)">
               {{ userStore.username.charAt(0).toUpperCase() }}
