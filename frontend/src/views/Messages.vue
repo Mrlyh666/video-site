@@ -86,9 +86,13 @@
 
 <script setup>
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import request from '../api/request'
 import { useUserStore } from '../stores/user'
+
+const route = useRoute()
+const router = useRouter()
 
 const userStore = useUserStore()
 
@@ -203,8 +207,28 @@ function startPolling() {
   }, 5000)
 }
 
-onMounted(() => {
-  fetchConversations()
+onMounted(async () => {
+  await fetchConversations()
+  // If navigated with ?to=userId, auto-open that conversation
+  const to = route.query.to
+  if (to) {
+    const targetUserId = Number(to)
+    if (!conversations.value.find(c => c.otherUserId === targetUserId)) {
+      // No existing conversation — create a placeholder so it appears in the list
+      // The chat window will still work (getConversation returns empty page)
+      conversations.value.unshift({
+        otherUserId: targetUserId,
+        otherUserName: null,
+        otherUserAvatar: null,
+        lastMessageContent: '',
+        lastMessageTime: null,
+        unreadCount: 0
+      })
+    }
+    openConversation(targetUserId)
+  } else if (conversations.value.length > 0) {
+    openConversation(conversations.value[0].otherUserId)
+  }
   startPolling()
 })
 

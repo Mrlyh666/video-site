@@ -2,7 +2,10 @@
   <div class="user-profile" v-if="user">
     <div class="header">
       <h1>用户主页</h1>
-      <el-button size="small" @click="router.push('/')">返回首页</el-button>
+      <div>
+        <el-button v-if="!isOwner" type="primary" size="small" @click="goMessages">发送私信</el-button>
+        <el-button size="small" @click="router.push('/')">返回首页</el-button>
+      </div>
     </div>
     <el-card class="profile-card">
       <template #header>
@@ -76,6 +79,10 @@ function startEdit() {
   editForm.avatar = user.value.avatar || ''
   editForm.bio = user.value.bio || ''
   editing.value = true
+}
+
+function goMessages() {
+  router.push(`/messages?to=${route.params.id}`)
 }
 
 async function saveProfile() {

@@ -26,9 +26,11 @@
             {{ (video.uploaderName || '?').charAt(0).toUpperCase() }}
           </el-avatar>
           <div class="uploader-info">
-            <span class="uploader-name">{{ video.uploaderName || '未知用户' }}</span>
+            <span class="uploader-name" @click="goUserProfile">
+              {{ video.uploaderName || '未知用户' }}
+            </span>
           </div>
-          <el-button type="primary" size="small" class="subscribe-btn">关注</el-button>
+          <el-button size="small" class="subscribe-btn" @click="goMessages">发送私信</el-button>
         </div>
 
         <!-- 视频简介 -->
@@ -126,6 +128,18 @@ function goToVideo(id) {
   router.push(`/video/${id}`)
 }
 
+function goMessages() {
+  if (video.value.uploaderId) {
+    router.push(`/messages?to=${video.value.uploaderId}`)
+  }
+}
+
+function goUserProfile() {
+  if (video.value.uploaderId) {
+    router.push(`/user/${video.value.uploaderId}`)
+  }
+}
+
 onMounted(() => {
   fetchVideoDetail()
   fetchRelatedVideos()
@@ -209,6 +223,10 @@ watch(() => route.params.id, () => {
   font-size: 16px;
   font-weight: 600;
   color: #18191c;
+  cursor: pointer;
+}
+.uploader-name:hover {
+  color: #fb7299;
 }
 .subscribe-btn {
   border-radius: 20px;

@@ -9,7 +9,9 @@
     </div>
     <div class="info">
       <h3 class="title">{{ video.title }}</h3>
-      <div class="uploader">{{ video.uploaderName || '未知用户' }}</div>
+      <div class="uploader" @click.stop="$router.push(`/user/${video.uploaderId}`)">
+        {{ video.uploaderName || '未知用户' }}
+      </div>
       <div class="stats">
         <span class="views">▶ {{ formatViews(video.views) }}</span>
         <span class="time">{{ formatTime(video.createdAt) }}</span>
@@ -114,6 +116,10 @@ function formatTime(createdAt) {
   font-size: 12px;
   color: #9499a0;
   margin-bottom: 4px;
+  cursor: pointer;
+}
+.uploader:hover {
+  color: #fb7299;
 }
 .stats {
   font-size: 12px;
