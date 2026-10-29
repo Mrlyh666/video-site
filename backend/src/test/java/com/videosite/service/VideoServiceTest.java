@@ -1,6 +1,7 @@
 package com.videosite.service;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.videosite.dto.RecommendResponse;
 import com.videosite.dto.VideoDetailResponse;
 import com.videosite.dto.VideoListResponse;
 import com.videosite.dto.VideoUploadResponse;
@@ -16,6 +17,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.cache.Cache;
+import org.springframework.cache.CacheManager;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
@@ -35,6 +38,12 @@ class VideoServiceTest {
     @Mock
     private UserMapper userMapper;
 
+    @Mock
+    private CacheManager cacheManager;
+
+    @Mock
+    private Cache cache;
+
     @TempDir
     Path tempDir;
 
@@ -42,7 +51,8 @@ class VideoServiceTest {
 
     @BeforeEach
     void setUp() {
-        videoService = new VideoService(videoMapper, userMapper, tempDir.toString());
+        lenient().when(cacheManager.getCache("recommendations")).thenReturn(cache);
+        videoService = new VideoService(videoMapper, userMapper, tempDir.toString(), cacheManager);
     }
 
     // ===== uploadVideo tests (Task 2, Chapter 3) =====
@@ -336,5 +346,101 @@ class VideoServiceTest {
 
         assertEquals(0, result.getRecords().size());
         assertEquals(0L, result.getTotal());
+    }
+
+    // ===== getRecommendations tests (Task 2, Chapter 7) =====
+
+    @Test
+    @DisplayName("getRecommendations returns hot and latest video lists")
+    void test_getRecommendations_returnsBothLists() {
+        Video video1 = new Video();
+        video1.setId(1L);
+        video1.setTitle("Video 1");
+        video1.setUploaderId(1L);
+        video1.setViews(100);
+
+        Video video2 = new Video();
+        video2.setId(2L);
+        video2.setTitle("Video 2");
+        video2.setUploaderId(2L);
+        video2.setViews(50);
+
+        User uploader1 = new User();
+        uploader1.setId(1L);
+        uploader1.setUsername("uploader1");
+        uploader1.setAvatar("/avatars/a1.png");
+
+        User uploader2 = new User();
+        uploader2.setId(2L);
+        uploader2.setUsername("uploader2");
+        uploader2.setAvatar("/avatars/a2.png");
+
+        // Both selectPage calls (hot + latest) return the same videos
+        doAnswer(invocation -> {
+            Page<Video> page = invocation.getArgument(0);
+            page.setRecords(List.of(video1, video2));
+            page.setTotal(2L);
+            return page;
+        }).when(videoMapper).selectPage(any(Page.class), any());
+
+        when(userMapper.selectById(1L)).thenReturn(uploader1);
+        when(userMapper.selectById(2L)).thenReturn(uploader2);
+
+        RecommendResponse result = videoService.getRecommendations();
+
+        assertNotNull(result.getHotVideos());
+        assertNotNull(result.getLatestVideos());
+        assertEquals(2, result.getHotVideos().size());
+        assertEquals(2, result.getLatestVideos().size());
+        assertEquals("uploader1", result.getHotVideos().get(0).getUploaderName());
+        assertEquals("/avatars/a1.png", result.getHotVideos().get(0).getUploaderAvatar());
+    }
+
+    @Test
+    @DisplayName("getRecommendations returns empty lists when no videos")
+    void test_getRecommendations_noVideos() {
+        doAnswer(invocation -> {
+            Page<Video> page = invocation.getArgument(0);
+            page.setRecords(List.of());
+            page.setTotal(0L);
+            return page;
+        }).when(videoMapper).selectPage(any(Page.class), any());
+
+        RecommendResponse result = videoService.getRecommendations();
+
+        assertNotNull(result.getHotVideos());
+        assertNotNull(result.getLatestVideos());
+        assertEquals(0, result.getHotVideos().size());
+        assertEquals(0, result.getLatestVideos().size());
+    }
+
+    @Test
+    @DisplayName("getRecommendations returns all videos when fewer than 10")
+    void test_getRecommendations_fewerThan10() {
+        Video video = new Video();
+        video.setId(1L);
+        video.setTitle("Only Video");
+        video.setUploaderId(1L);
+        video.setViews(10);
+
+        User uploader = new User();
+        uploader.setId(1L);
+        uploader.setUsername("uploader");
+        uploader.setAvatar("/avatars/a.png");
+
+        doAnswer(invocation -> {
+            Page<Video> page = invocation.getArgument(0);
+            page.setRecords(List.of(video));
+            page.setTotal(1L);
+            return page;
+        }).when(videoMapper).selectPage(any(Page.class), any());
+
+        when(userMapper.selectById(1L)).thenReturn(uploader);
+
+        RecommendResponse result = videoService.getRecommendations();
+
+        assertEquals(1, result.getHotVideos().size());
+        assertEquals(1, result.getLatestVideos().size());
+        assertEquals("Only Video", result.getHotVideos().get(0).getTitle());
     }
 }

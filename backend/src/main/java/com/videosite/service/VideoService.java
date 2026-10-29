@@ -2,6 +2,7 @@ package com.videosite.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.videosite.dto.RecommendResponse;
 import com.videosite.dto.VideoDetailResponse;
 import com.videosite.dto.VideoListResponse;
 import com.videosite.dto.VideoUploadResponse;
@@ -13,6 +14,8 @@ import org.jcodec.api.FrameGrab;
 import org.jcodec.common.model.Picture;
 import org.jcodec.scale.AWTUtil;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.cache.CacheManager;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Service;
@@ -39,11 +42,15 @@ public class VideoService {
     private final VideoMapper videoMapper;
     private final UserMapper userMapper;
     private final String uploadPath;
+    private final CacheManager cacheManager;
 
-    public VideoService(VideoMapper videoMapper, UserMapper userMapper, @Value("${video.upload-path:uploads/videos/}") String uploadPath) {
+    public VideoService(VideoMapper videoMapper, UserMapper userMapper,
+                        @Value("${video.upload-path:uploads/videos/}") String uploadPath,
+                        CacheManager cacheManager) {
         this.videoMapper = videoMapper;
         this.userMapper = userMapper;
         this.uploadPath = uploadPath;
+        this.cacheManager = cacheManager;
     }
 
     /**
@@ -100,6 +107,12 @@ public class VideoService {
         video.setUploaderId(uploaderId);
         video.setFileSize(file.getSize());
         videoMapper.insert(video);
+
+        // 清除推荐缓存，使新视频立即出现在推荐中
+        org.springframework.cache.Cache recCache = cacheManager.getCache("recommendations");
+        if (recCache != null) {
+            recCache.clear();
+        }
 
         // 8. Return response
         VideoUploadResponse response = new VideoUploadResponse();
@@ -292,5 +305,57 @@ public class VideoService {
         Page<VideoListResponse> result = new Page<>(pageNum, pageSize, page.getTotal());
         result.setRecords(records);
         return result;
+    }
+
+    /**
+     * Get video recommendations: hot (by views) and latest (by created_at).
+     * Cached for 5 minutes via Caffeine (TTL configured in CacheConfig).
+     * Each list contains up to 10 videos with uploader info.
+     *
+     * @return RecommendResponse with hotVideos and latestVideos lists
+     */
+    @Cacheable(cacheNames = "recommendations")
+    public RecommendResponse getRecommendations() {
+        // 热门推荐：views DESC，取前 10
+        Page<Video> hotPage = new Page<>(1, 10);
+        LambdaQueryWrapper<Video> hotWrapper = new LambdaQueryWrapper<>();
+        hotWrapper.orderByDesc(Video::getViews);
+        videoMapper.selectPage(hotPage, hotWrapper);
+
+        // 最新推荐：created_at DESC，取前 10
+        Page<Video> latestPage = new Page<>(1, 10);
+        LambdaQueryWrapper<Video> latestWrapper = new LambdaQueryWrapper<>();
+        latestWrapper.orderByDesc(Video::getCreatedAt);
+        videoMapper.selectPage(latestPage, latestWrapper);
+
+        RecommendResponse response = new RecommendResponse();
+        response.setHotVideos(toResponseList(hotPage.getRecords()));
+        response.setLatestVideos(toResponseList(latestPage.getRecords()));
+        return response;
+    }
+
+    /**
+     * Convert Video entities to VideoListResponse with uploader info.
+     * Extracted for reuse across getVideoList, searchVideos, and getRecommendations.
+     */
+    private List<VideoListResponse> toResponseList(List<Video> videos) {
+        List<VideoListResponse> records = new ArrayList<>();
+        for (Video video : videos) {
+            User uploader = userMapper.selectById(video.getUploaderId());
+            VideoListResponse resp = new VideoListResponse();
+            resp.setId(video.getId());
+            resp.setTitle(video.getTitle());
+            resp.setDescription(video.getDescription());
+            resp.setThumbnail(video.getThumbnail());
+            resp.setUploaderId(video.getUploaderId());
+            resp.setUploaderName(uploader != null ? uploader.getUsername() : null);
+            resp.setUploaderAvatar(uploader != null ? uploader.getAvatar() : null);
+            resp.setViews(video.getViews());
+            resp.setLikes(video.getLikes());
+            resp.setDuration(video.getDuration());
+            resp.setCreatedAt(video.getCreatedAt());
+            records.add(resp);
+        }
+        return records;
     }
 }

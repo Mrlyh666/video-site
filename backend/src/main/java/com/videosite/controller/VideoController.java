@@ -2,6 +2,7 @@ package com.videosite.controller;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.videosite.common.Result;
+import com.videosite.dto.RecommendResponse;
 import com.videosite.dto.VideoDetailResponse;
 import com.videosite.dto.VideoListResponse;
 import com.videosite.dto.VideoUploadResponse;
@@ -61,6 +62,11 @@ public class VideoController {
             return Result.error("搜索关键词过长，最多100字符");
         }
         return Result.success(videoService.searchVideos(keyword, pageNum, pageSize));
+    }
+
+    @GetMapping("/recommendations")
+    public Result<RecommendResponse> recommendations() {
+        return Result.success(videoService.getRecommendations());
     }
 
     @GetMapping("/{id}")

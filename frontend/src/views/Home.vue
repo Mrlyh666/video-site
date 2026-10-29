@@ -38,6 +38,29 @@
       </div>
     </header>
 
+    <!-- 热门推荐：横向滚动 -->
+    <section v-if="recommendations.hotVideos" class="hot-section">
+      <div class="section-header">
+        <h3 class="section-title">🔥 热门推荐</h3>
+      </div>
+      <div class="hot-scroll">
+        <div v-for="video in recommendations.hotVideos" :key="'hot-' + video.id" class="hot-card-wrapper">
+          <VideoCard :video="video" />
+        </div>
+      </div>
+    </section>
+
+    <!-- 最新推荐：网格 -->
+    <section v-if="recommendations.latestVideos" class="latest-section">
+      <h3 class="section-title">🆕 最新推荐</h3>
+      <div class="video-grid">
+        <VideoCard v-for="video in recommendations.latestVideos" :key="'latest-' + video.id" :video="video" />
+      </div>
+    </section>
+
+    <!-- 分隔线 -->
+    <div class="divider"></div>
+
     <!-- 分类标签栏 -->
     <nav class="category-bar">
       <span class="category-item active">{{ sortLabel }}</span>
@@ -87,6 +110,17 @@ const sortBy = ref('latest')
 const sortLabel = computed(() => sortBy.value === 'latest' ? '最新' : '最多播放')
 const searchQuery = ref('')
 
+const recommendations = ref({ hotVideos: null, latestVideos: null })
+
+async function fetchRecommendations() {
+  try {
+    const res = await request.get('/videos/recommendations')
+    recommendations.value = res.data
+  } catch (e) {
+    // 推荐失败不影响首页其他功能
+  }
+}
+
 async function fetchVideos() {
   loading.value = true
   try {
@@ -121,7 +155,10 @@ function handleLogout() {
   router.push('/')
 }
 
-onMounted(fetchVideos)
+onMounted(() => {
+  fetchRecommendations()
+  fetchVideos()
+})
 </script>
 
 <style scoped>
@@ -192,6 +229,68 @@ onMounted(fetchVideos)
 .username {
   font-size: 14px;
   color: #61666d;
+}
+
+/* 推荐区域 */
+.hot-section,
+.latest-section {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 20px;
+}
+.section-header {
+  padding: 20px 0 12px;
+}
+.section-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: #18191c;
+  margin: 0;
+}
+.hot-section .section-title {
+  margin-bottom: 12px;
+}
+.latest-section {
+  margin-top: 8px;
+}
+.latest-section .section-title {
+  padding: 16px 0 12px;
+}
+
+/* 热门推荐：横向滚动 */
+.hot-scroll {
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  padding-bottom: 12px;
+}
+.hot-scroll::-webkit-scrollbar {
+  height: 6px;
+}
+.hot-scroll::-webkit-scrollbar-track {
+  background: #e8e9eb;
+  border-radius: 3px;
+}
+.hot-scroll::-webkit-scrollbar-thumb {
+  background: #c9ccd0;
+  border-radius: 3px;
+}
+.hot-card-wrapper {
+  flex-shrink: 0;
+  width: 280px;
+}
+
+/* 分隔线 */
+.divider {
+  max-width: 1200px;
+  margin: 16px auto;
+  padding: 0 20px;
+}
+.divider::before {
+  content: '';
+  display: block;
+  height: 1px;
+  background: #e8e9eb;
 }
 
 /* 分类标签栏 */
