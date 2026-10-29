@@ -29,6 +29,11 @@ const routes = [
     name: 'Upload',
     component: () => import('../views/Upload.vue'),
     meta: { requiresAuth: true }
+  },
+  {
+    path: '/video/:id',
+    name: 'VideoPlayer',
+    component: () => import('../views/VideoPlayer.vue')
   }
 ]
 

@@ -1,9 +1,17 @@
 package com.videosite.service;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.videosite.dto.VideoDetailResponse;
+import com.videosite.dto.VideoListResponse;
 import com.videosite.dto.VideoUploadResponse;
+import com.videosite.entity.User;
 import com.videosite.entity.Video;
+import com.videosite.mapper.UserMapper;
 import com.videosite.mapper.VideoMapper;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -11,6 +19,8 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -21,10 +31,12 @@ public class VideoService {
     private static final Set<String> ALLOWED_EXTENSIONS = Set.of("mp4", "avi", "mov", "mkv", "webm");
 
     private final VideoMapper videoMapper;
+    private final UserMapper userMapper;
     private final String uploadPath;
 
-    public VideoService(VideoMapper videoMapper, @Value("${video.upload-path:uploads/videos/}") String uploadPath) {
+    public VideoService(VideoMapper videoMapper, UserMapper userMapper, @Value("${video.upload-path:uploads/videos/}") String uploadPath) {
         this.videoMapper = videoMapper;
+        this.userMapper = userMapper;
         this.uploadPath = uploadPath;
     }
 
@@ -85,5 +97,98 @@ public class VideoService {
         response.setFilename(uniqueFilename);
         response.setUrl(video.getUrl());
         return response;
+    }
+
+    /**
+     * Get paginated video list.
+     *
+     * @param pageNum  page number (1-based)
+     * @param pageSize page size
+     * @param sortBy   sort field: "latest" (newest first) or "views" (most viewed first)
+     * @return Page<VideoListResponse> with uploader names
+     */
+    public Page<VideoListResponse> getVideoList(int pageNum, int pageSize, String sortBy) {
+        Page<Video> page = new Page<>(pageNum, pageSize);
+        LambdaQueryWrapper<Video> wrapper = new LambdaQueryWrapper<>();
+        if ("views".equals(sortBy)) {
+            wrapper.orderByDesc(Video::getViews);
+        } else {
+            wrapper.orderByDesc(Video::getCreatedAt);
+        }
+        videoMapper.selectPage(page, wrapper);
+
+        List<VideoListResponse> records = new ArrayList<>();
+        for (Video video : page.getRecords()) {
+            User uploader = userMapper.selectById(video.getUploaderId());
+            VideoListResponse resp = new VideoListResponse();
+            resp.setId(video.getId());
+            resp.setTitle(video.getTitle());
+            resp.setDescription(video.getDescription());
+            resp.setThumbnail(video.getThumbnail());
+            resp.setUploaderId(video.getUploaderId());
+            resp.setUploaderName(uploader != null ? uploader.getUsername() : null);
+            resp.setViews(video.getViews());
+            resp.setLikes(video.getLikes());
+            resp.setDuration(video.getDuration());
+            resp.setCreatedAt(video.getCreatedAt());
+            records.add(resp);
+        }
+
+        Page<VideoListResponse> result = new Page<>(pageNum, pageSize, page.getTotal());
+        result.setRecords(records);
+        return result;
+    }
+
+    /**
+     * Get video detail by ID, incrementing views.
+     *
+     * @param id video ID
+     * @return VideoDetailResponse, or null if video does not exist
+     */
+    public VideoDetailResponse getVideoDetail(Long id) {
+        Video video = videoMapper.selectById(id);
+        if (video == null) {
+            return null;
+        }
+
+        // Increment views
+        video.setViews(video.getViews() + 1);
+        videoMapper.updateById(video);
+
+        User uploader = userMapper.selectById(video.getUploaderId());
+
+        VideoDetailResponse resp = new VideoDetailResponse();
+        resp.setId(video.getId());
+        resp.setTitle(video.getTitle());
+        resp.setDescription(video.getDescription());
+        resp.setUrl(video.getUrl());
+        resp.setThumbnail(video.getThumbnail());
+        resp.setUploaderId(video.getUploaderId());
+        resp.setUploaderName(uploader != null ? uploader.getUsername() : null);
+        resp.setUploaderAvatar(uploader != null ? uploader.getAvatar() : null);
+        resp.setViews(video.getViews());
+        resp.setLikes(video.getLikes());
+        resp.setDuration(video.getDuration());
+        resp.setFileSize(video.getFileSize());
+        resp.setCreatedAt(video.getCreatedAt());
+        return resp;
+    }
+
+    /**
+     * Get video file resource for streaming.
+     *
+     * @param videoId video ID
+     * @return FileSystemResource for the video file, or null if not found
+     */
+    public Resource getVideoStreamResource(Long videoId) {
+        Video video = videoMapper.selectById(videoId);
+        if (video == null || video.getFilename() == null) {
+            return null;
+        }
+        Path filePath = Paths.get(uploadPath, video.getFilename());
+        if (!Files.exists(filePath)) {
+            return null;
+        }
+        return new FileSystemResource(filePath);
     }
 }
