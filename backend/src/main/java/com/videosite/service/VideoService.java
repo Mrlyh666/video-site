@@ -33,7 +33,7 @@ import java.util.UUID;
 @Service
 public class VideoService {
 
-    private static final long MAX_FILE_SIZE = 500L * 1024 * 1024; // 500MB
+    private static final long MAX_FILE_SIZE = 1024L * 1024 * 1024; // 1GB
     private static final Set<String> ALLOWED_EXTENSIONS = Set.of("mp4", "avi", "mov", "mkv", "webm");
 
     private final VideoMapper videoMapper;
@@ -66,7 +66,7 @@ public class VideoService {
 
         // 2. Validate file size
         if (file.getSize() > MAX_FILE_SIZE) {
-            throw new IllegalArgumentException("文件大小超过500MB限制");
+            throw new IllegalArgumentException("文件大小超过1GB限制");
         }
 
         // 3. Validate file type

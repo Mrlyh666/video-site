@@ -97,11 +97,11 @@ class VideoServiceTest {
     void test_uploadVideo_fileTooLarge() throws IOException {
         MultipartFile file = mock(MultipartFile.class);
         when(file.isEmpty()).thenReturn(false);
-        when(file.getSize()).thenReturn(600L * 1024 * 1024); // 600MB
+        when(file.getSize()).thenReturn(1500L * 1024 * 1024); // 1500MB
 
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
                 () -> videoService.uploadVideo(file, "Test", "Desc", 1L));
-        assertEquals("文件大小超过500MB限制", exception.getMessage());
+        assertEquals("文件大小超过1GB限制", exception.getMessage());
     }
 
     @Test
