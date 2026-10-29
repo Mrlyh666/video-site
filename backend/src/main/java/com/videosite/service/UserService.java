@@ -5,6 +5,7 @@ import com.videosite.common.JwtUtil;
 import com.videosite.dto.LoginRequest;
 import com.videosite.dto.LoginResponse;
 import com.videosite.dto.RegisterRequest;
+import com.videosite.dto.UserProfileRequest;
 import com.videosite.entity.User;
 import com.videosite.mapper.UserMapper;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -67,5 +68,34 @@ public class UserService {
         response.setUserId(user.getId());
         response.setUsername(user.getUsername());
         return response;
+    }
+
+    /**
+     * Get a user by ID. Returns null if user does not exist.
+     */
+    public User getUserById(Long id) {
+        return userMapper.selectById(id);
+    }
+
+    /**
+     * Update a user's profile. Only updates fields that are provided (non-null).
+     *
+     * @throws IllegalArgumentException if user does not exist
+     */
+    public void updateProfile(Long userId, UserProfileRequest request) {
+        User user = userMapper.selectById(userId);
+        if (user == null) {
+            throw new IllegalArgumentException("用户不存在");
+        }
+        if (request.getEmail() != null) {
+            user.setEmail(request.getEmail());
+        }
+        if (request.getAvatar() != null) {
+            user.setAvatar(request.getAvatar());
+        }
+        if (request.getBio() != null) {
+            user.setBio(request.getBio());
+        }
+        userMapper.updateById(user);
     }
 }

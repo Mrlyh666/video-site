@@ -4,6 +4,7 @@ import com.videosite.common.JwtUtil;
 import com.videosite.dto.LoginRequest;
 import com.videosite.dto.LoginResponse;
 import com.videosite.dto.RegisterRequest;
+import com.videosite.dto.UserProfileRequest;
 import com.videosite.entity.User;
 import com.videosite.mapper.UserMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -130,5 +131,70 @@ class UserServiceTest {
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
                 () -> userService.login(request));
         assertEquals("密码错误", exception.getMessage());
+    }
+
+    @Test
+    @DisplayName("getUserById returns the correct user")
+    void test_getUserById_returnsUser() {
+        User user = new User();
+        user.setId(1L);
+        user.setUsername("testuser");
+        user.setPassword("encrypted123");
+
+        when(userMapper.selectById(1L)).thenReturn(user);
+
+        User result = userService.getUserById(1L);
+
+        assertNotNull(result);
+        assertEquals(1L, result.getId());
+        assertEquals("testuser", result.getUsername());
+    }
+
+    @Test
+    @DisplayName("getUserById returns null when user does not exist")
+    void test_getUserById_returnsNullWhenNotFound() {
+        when(userMapper.selectById(999L)).thenReturn(null);
+
+        User result = userService.getUserById(999L);
+
+        assertNull(result);
+    }
+
+    @Test
+    @DisplayName("updateProfile updates email, avatar, and bio for existing user")
+    void test_updateProfile_updatesFields() {
+        User user = new User();
+        user.setId(1L);
+        user.setUsername("testuser");
+        user.setPassword("encrypted123");
+
+        UserProfileRequest request = new UserProfileRequest();
+        request.setEmail("n*w@test.com");
+        request.setAvatar("http://example.com/avatar.png");
+        request.setBio("Hello world");
+
+        when(userMapper.selectById(1L)).thenReturn(user);
+        when(userMapper.updateById(any(User.class))).thenReturn(1);
+
+        userService.updateProfile(1L, request);
+
+        assertEquals("n*w@test.com", user.getEmail());
+        assertEquals("http://example.com/avatar.png", user.getAvatar());
+        assertEquals("Hello world", user.getBio());
+        verify(userMapper).updateById(user);
+    }
+
+    @Test
+    @DisplayName("updateProfile throws IllegalArgumentException when user does not exist")
+    void test_updateProfile_userNotFound_throwsException() {
+        UserProfileRequest request = new UserProfileRequest();
+        request.setBio("Hello");
+
+        when(userMapper.selectById(999L)).thenReturn(null);
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> userService.updateProfile(999L, request));
+        assertEquals("用户不存在", exception.getMessage());
+        verify(userMapper, never()).updateById(any(User.class));
     }
 }
