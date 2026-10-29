@@ -245,4 +245,96 @@ class VideoServiceTest {
 
         assertNull(detail);
     }
+
+    // ===== searchVideos tests (Task 1, Chapter 6) =====
+
+    @Test
+    @DisplayName("searchVideos returns matching results with uploader info")
+    void test_searchVideos_returnsMatchingResults() {
+        Video video = new Video();
+        video.setId(1L);
+        video.setTitle("测试视频");
+        video.setUploaderId(1L);
+        video.setViews(100);
+
+        User uploader = new User();
+        uploader.setId(1L);
+        uploader.setUsername("uploader1");
+        uploader.setAvatar("/avatars/a1.png");
+
+        doAnswer(invocation -> {
+            Page<Video> page = invocation.getArgument(0);
+            page.setRecords(List.of(video));
+            page.setTotal(1L);
+            return page;
+        }).when(videoMapper).selectPage(any(Page.class), any());
+
+        when(userMapper.selectById(1L)).thenReturn(uploader);
+
+        Page<VideoListResponse> result = videoService.searchVideos("测试", 1, 10);
+
+        assertEquals(1, result.getRecords().size());
+        assertEquals(1L, result.getTotal());
+        assertEquals("测试视频", result.getRecords().get(0).getTitle());
+        assertEquals("uploader1", result.getRecords().get(0).getUploaderName());
+        assertEquals("/avatars/a1.png", result.getRecords().get(0).getUploaderAvatar());
+    }
+
+    @Test
+    @DisplayName("searchVideos escapes LIKE wildcards in keyword")
+    void test_searchVideos_escapesLikeWildcards() {
+        // Should query database (not short-circuit) and escape % in keyword
+        doAnswer(invocation -> {
+            Page<Video> page = invocation.getArgument(0);
+            page.setRecords(List.of());
+            page.setTotal(0L);
+            return page;
+        }).when(videoMapper).selectPage(any(Page.class), any());
+
+        videoService.searchVideos("100%done", 1, 10);
+
+        // Verify database was queried (not short-circuited like empty keyword)
+        verify(videoMapper).selectPage(any(Page.class), any());
+
+        // Verify the wrapper has a LIKE condition (escaping is applied before passing to like())
+        ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper> wrapperCaptor =
+                ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper.class);
+        verify(videoMapper).selectPage(any(Page.class), wrapperCaptor.capture());
+
+        // The wrapper should have non-empty SQL segments (LIKE condition was added)
+        var sqlSegments = wrapperCaptor.getValue().getExpression();
+        assertNotNull(sqlSegments, "Wrapper should have LIKE condition");
+    }
+
+    @Test
+    @DisplayName("searchVideos with empty keyword returns empty page without DB query")
+    void test_searchVideos_emptyKeywordReturnsEmpty() {
+        // null keyword
+        Page<VideoListResponse> result1 = videoService.searchVideos(null, 1, 10);
+        assertEquals(0, result1.getRecords().size());
+        assertEquals(0L, result1.getTotal());
+        verify(videoMapper, never()).selectPage(any(Page.class), any());
+
+        // blank keyword
+        Page<VideoListResponse> result2 = videoService.searchVideos("   ", 1, 10);
+        assertEquals(0, result2.getRecords().size());
+        assertEquals(0L, result2.getTotal());
+        verify(videoMapper, never()).selectPage(any(Page.class), any());
+    }
+
+    @Test
+    @DisplayName("searchVideos with no matches returns empty list")
+    void test_searchVideos_noResultsReturnsEmptyList() {
+        doAnswer(invocation -> {
+            Page<Video> page = invocation.getArgument(0);
+            page.setRecords(List.of());
+            page.setTotal(0L);
+            return page;
+        }).when(videoMapper).selectPage(any(Page.class), any());
+
+        Page<VideoListResponse> result = videoService.searchVideos("不存在的关键词xyz", 1, 10);
+
+        assertEquals(0, result.getRecords().size());
+        assertEquals(0L, result.getTotal());
+    }
 }

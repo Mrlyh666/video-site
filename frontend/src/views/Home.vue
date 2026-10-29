@@ -110,8 +110,9 @@ function changeSort(sort) {
 }
 
 function handleSearch() {
-  if (!searchQuery.value.trim()) return
-  ElMessage.info('搜索功能将在 Chapter 6 实现')
+  const kw = searchQuery.value.trim()
+  if (!kw) return
+  router.push({ path: '/search', query: { keyword: kw } })
 }
 
 function handleLogout() {

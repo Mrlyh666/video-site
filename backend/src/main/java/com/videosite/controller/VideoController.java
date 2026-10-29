@@ -51,6 +51,18 @@ public class VideoController {
         return Result.success(page);
     }
 
+    @GetMapping("/search")
+    public Result<Page<VideoListResponse>> search(
+            @RequestParam String keyword,
+            @RequestParam(defaultValue = "1") int pageNum,
+            @RequestParam(defaultValue = "20") int pageSize
+    ) {
+        if (keyword.trim().length() > 100) {
+            return Result.error("搜索关键词过长，最多100字符");
+        }
+        return Result.success(videoService.searchVideos(keyword, pageNum, pageSize));
+    }
+
     @GetMapping("/{id}")
     public Result<VideoDetailResponse> detail(@PathVariable Long id) {
         VideoDetailResponse detail = videoService.getVideoDetail(id);
