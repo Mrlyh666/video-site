@@ -1,73 +1,119 @@
 <template>
-  <div class="user-profile" v-if="user">
-    <div class="header">
-      <h1>用户主页</h1>
-      <div>
-        <el-button v-if="!isOwner" type="primary" size="small" @click="goMessages">发送私信</el-button>
-        <el-button size="small" @click="router.push('/')">返回首页</el-button>
-      </div>
-    </div>
-    <el-card class="profile-card">
-      <template #header>
-        <div class="card-header">
-          <el-avatar :size="80" :src="user.avatar" />
-          <div class="user-info">
-            <h2>{{ user.username }}</h2>
-            <p class="email">{{ user.email || '未设置邮箱' }}</p>
-            <p class="date">注册时间: {{ user.createdAt }}</p>
+  <div class="user-space" v-if="user">
+    <!-- 头部区域 -->
+    <div class="space-header">
+      <div class="header-bg"></div>
+      <div class="header-content">
+        <div class="avatar-wrap">
+          <el-avatar :size="120" :src="user.avatar" class="space-avatar" />
+        </div>
+        <div class="header-info">
+          <div class="name-row">
+            <h1 class="username">{{ user.username }}</h1>
+            <el-button
+              v-if="isOwner"
+              type="primary"
+              round
+              size="small"
+              @click="startEdit"
+            >编辑资料</el-button>
+            <div v-else class="action-buttons">
+              <el-button type="primary" round size="small" @click="goMessages">私信</el-button>
+            </div>
+          </div>
+          <p class="bio" v-if="!editing">{{ user.bio || '这个人很懒，什么都没写' }}</p>
+          <div class="stats">
+            <span class="stat-item">
+              <strong>{{ totalVideos }}</strong> 投稿
+            </span>
+            <span class="stat-item">
+              <strong>{{ formatJoinDate(user.createdAt) }}</strong> 加入
+            </span>
           </div>
         </div>
-      </template>
-      <div class="profile-content">
-        <h3>个人简介</h3>
-        <div v-if="!editing">
-          <p class="bio">{{ user.bio || '这个人很懒，什么都没写' }}</p>
-          <el-button v-if="isOwner" type="primary" size="small" @click="startEdit">编辑资料</el-button>
-        </div>
-        <div v-else>
-          <el-form label-width="80px">
-            <el-form-item label="头像">
-              <div class="avatar-edit-section">
-                <el-tabs v-model="avatarTab">
-                  <el-tab-pane label="上传照片" name="upload">
-                    <el-upload
-                      :show-file-list="false"
-                      :auto-upload="true"
-                      :http-request="handleAvatarUpload"
-                      :before-upload="beforeAvatarUpload"
-                      accept="image/*"
-                    >
-                      <div class="avatar-upload-area">
-                        <el-avatar :size="64" :src="editForm.avatar" />
-                        <div class="upload-hint">点击上传新头像</div>
-                      </div>
-                    </el-upload>
-                  </el-tab-pane>
-                  <el-tab-pane label="链接输入" name="url">
-                    <el-input
-                      v-model="editForm.avatar"
-                      placeholder="https://example.com/avatar.png"
-                      clearable
-                    />
-                  </el-tab-pane>
-                </el-tabs>
-                <div class="avatar-preview">
-                  <el-avatar :size="64" :src="editForm.avatar" />
-                  <span class="preview-label">预览</span>
-                </div>
-              </div>
-            </el-form-item>
-            <el-form-item label="简介">
-              <el-input v-model="editForm.bio" type="textarea" :rows="4" placeholder="介绍一下自己..." />
-            </el-form-item>
-            <el-form-item>
-              <el-button type="primary" @click="saveProfile">保存</el-button>
-              <el-button @click="editing = false">取消</el-button>
-            </el-form-item>
-          </el-form>
-        </div>
       </div>
-    </el-card>
+    </div>
+
+    <!-- Tab 栏 -->
+    <div class="tab-bar">
+      <div
+        v-for="tab in tabs"
+        :key="tab.key"
+        :class="['tab-item', { active: activeTab === tab.key }]"
+        @click="activeTab = tab.key"
+      >
+        {{ tab.label }}
+      </div>
+    </div>
+
+    <!-- 投稿视频 -->
+    <div v-if="activeTab === 'videos'" class="video-section">
+      <div v-if="videos.length === 0" class="empty-state">
+        <div class="empty-icon">📹</div>
+        <p v-if="isOwner">还没有投稿视频，<a href="#" @click.prevent="$router.push('/upload')">去投稿</a></p>
+        <p v-else>该用户还没有投稿视频</p>
+      </div>
+      <div v-else class="video-grid">
+        <VideoCard
+          v-for="video in videos"
+          :key="video.id"
+          :video="video"
+        />
+      </div>
+      <div v-if="videos.length > 0" class="pagination-wrap">
+        <el-pagination
+          v-model:current-page="pageNum"
+          :page-size="pageSize"
+          :total="totalVideos"
+          layout="prev, pager, next"
+          @current-change="fetchVideos"
+        />
+      </div>
+    </div>
+
+    <!-- 编辑资料弹窗 -->
+    <el-dialog v-model="editing" title="编辑资料" width="500px" :close-on-click-modal="false">
+      <el-form label-width="80px">
+        <el-form-item label="头像">
+          <div class="avatar-edit-section">
+            <el-tabs v-model="avatarTab">
+              <el-tab-pane label="上传照片" name="upload">
+                <el-upload
+                  :show-file-list="false"
+                  :auto-upload="true"
+                  :http-request="handleAvatarUpload"
+                  :before-upload="beforeAvatarUpload"
+                  accept="image/*"
+                >
+                  <div class="avatar-upload-area">
+                    <el-avatar :size="64" :src="editForm.avatar" />
+                    <div class="upload-hint">点击上传新头像</div>
+                  </div>
+                </el-upload>
+              </el-tab-pane>
+              <el-tab-pane label="链接输入" name="url">
+                <el-input
+                  v-model="editForm.avatar"
+                  placeholder="https://example.com/avatar.png"
+                  clearable
+                />
+              </el-tab-pane>
+            </el-tabs>
+            <div class="avatar-preview">
+              <el-avatar :size="64" :src="editForm.avatar" />
+              <span class="preview-label">预览</span>
+            </div>
+          </div>
+        </el-form-item>
+        <el-form-item label="简介">
+          <el-input v-model="editForm.bio" type="textarea" :rows="4" placeholder="介绍一下自己..." />
+        </el-form-item>
+        <el-form-item>
+          <el-button type="primary" @click="saveProfile">保存</el-button>
+          <el-button @click="editing = false">取消</el-button>
+        </el-form-item>
+      </el-form>
+    </el-dialog>
   </div>
   <div v-else class="loading">
     <el-skeleton :rows="5" animated />
@@ -75,23 +121,36 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import request from '../api/request'
 import { useUserStore } from '../stores/user'
+import VideoCard from '../components/VideoCard.vue'
 
 const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
 
 const user = ref(null)
+const videos = ref([])
+const totalVideos = ref(0)
+const pageNum = ref(1)
+const pageSize = ref(12)
 const editing = ref(false)
 const avatarTab = ref('upload')
 const editForm = reactive({
   avatar: '',
   bio: ''
 })
+
+const activeTab = ref('videos')
+const tabs = [
+  { key: 'videos', label: '投稿视频' },
+  { key: 'favorites', label: '收藏' },
+  { key: 'following', label: '关注' },
+  { key: 'followers', label: '粉丝' },
+]
 
 const isOwner = computed(() => userStore.userId === Number(route.params.id))
 
@@ -104,6 +163,19 @@ async function fetchUser() {
   }
 }
 
+async function fetchVideos() {
+  try {
+    const res = await request.get(`/users/${route.params.id}/videos`, {
+      params: { pageNum: pageNum.value, pageSize: pageSize.value }
+    })
+    videos.value = res.data.records || []
+    totalVideos.value = res.data.total || 0
+  } catch (err) {
+    videos.value = []
+    totalVideos.value = 0
+  }
+}
+
 function startEdit() {
   editForm.avatar = user.value.avatar || ''
   editForm.bio = user.value.bio || ''
@@ -113,6 +185,12 @@ function startEdit() {
 
 function goMessages() {
   router.push(`/messages?to=${route.params.id}`)
+}
+
+function formatJoinDate(createdAt) {
+  if (!createdAt) return ''
+  const date = new Date(createdAt)
+  return `${date.getFullYear()}-${(date.getMonth() + 1).toString().padStart(2, '0')}`
 }
 
 function beforeAvatarUpload(file) {
@@ -157,52 +235,166 @@ async function saveProfile() {
   }
 }
 
-onMounted(fetchUser)
+onMounted(() => {
+  fetchUser()
+  fetchVideos()
+})
+
+watch(() => route.params.id, () => {
+  pageNum.value = 1
+  fetchUser()
+  fetchVideos()
+})
 </script>
 
 <style scoped>
-.user-profile {
-  max-width: 600px;
+.user-space {
+  max-width: 1200px;
   margin: 0 auto;
-  padding: 20px;
+  padding: 0 16px 40px;
 }
-.header {
+
+/* 头部区域 */
+.space-header {
+  position: relative;
+  margin-bottom: 24px;
+}
+.header-bg {
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 180px;
+  background: linear-gradient(135deg, #fb7299 0%, #f06292 50%, #f48fb1 100%);
+  border-radius: 0 0 12px 12px;
+}
+.header-content {
+  position: relative;
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 20px;
+  align-items: flex-end;
+  gap: 24px;
+  padding: 0 20px;
+  padding-top: 60px;
 }
-.card-header {
+.avatar-wrap {
+  flex-shrink: 0;
+  border: 4px solid #fff;
+  border-radius: 50%;
+  overflow: hidden;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+  z-index: 1;
+}
+.space-avatar {
+  width: 120px !important;
+  height: 120px !important;
+  font-size: 40px;
+}
+.header-info {
+  flex: 1;
+  padding-bottom: 8px;
+}
+.name-row {
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: 12px;
+  margin-bottom: 8px;
 }
-.user-info h2 {
-  margin: 0 0 5px 0;
-}
-.email {
-  color: #666;
+.username {
+  font-size: 22px;
+  font-weight: 700;
+  color: #18191c;
   margin: 0;
 }
-.date {
-  color: #999;
-  font-size: 13px;
-  margin: 5px 0 0 0;
-}
-.profile-content {
-  padding-top: 20px;
+.action-buttons {
+  display: flex;
+  gap: 8px;
 }
 .bio {
-  margin-bottom: 15px;
-  line-height: 1.6;
+  font-size: 14px;
+  color: #61666d;
+  margin: 0 0 12px 0;
+  line-height: 1.5;
 }
+.stats {
+  display: flex;
+  gap: 24px;
+}
+.stat-item {
+  font-size: 14px;
+  color: #9499a0;
+}
+.stat-item strong {
+  font-size: 16px;
+  color: #18191c;
+  font-weight: 600;
+}
+
+/* Tab 栏 */
+.tab-bar {
+  display: flex;
+  gap: 32px;
+  border-bottom: 1px solid #e3e5e7;
+  margin-bottom: 24px;
+}
+.tab-item {
+  padding: 10px 0;
+  font-size: 15px;
+  color: #61666d;
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  transition: color 0.2s;
+}
+.tab-item:hover {
+  color: #fb7299;
+}
+.tab-item.active {
+  color: #fb7299;
+  font-weight: 600;
+  border-bottom-color: #fb7299;
+}
+
+/* 视频网格 */
+.video-section {
+  min-height: 300px;
+}
+.video-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.video-grid :deep(.video-card) {
+  width: calc(25% - 12px);
+  margin: 0;
+}
+
+/* 空状态 */
+.empty-state {
+  text-align: center;
+  padding: 60px 0;
+  color: #9499a0;
+}
+.empty-icon {
+  font-size: 48px;
+  margin-bottom: 12px;
+}
+.empty-state a {
+  color: #fb7299;
+  text-decoration: none;
+}
+
+/* 分页 */
+.pagination-wrap {
+  display: flex;
+  justify-content: center;
+  margin-top: 24px;
+}
+
+/* 加载 */
 .loading {
   max-width: 600px;
   margin: 50px auto;
   padding: 0 20px;
 }
 
-/* Avatar edit section */
+/* 头像编辑 */
 .avatar-edit-section {
   width: 100%;
 }
@@ -233,5 +425,20 @@ onMounted(fetchUser)
 .preview-label {
   font-size: 13px;
   color: #999;
+}
+
+@media (max-width: 768px) {
+  .header-content {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+  .name-row {
+    flex-direction: column;
+    gap: 8px;
+  }
+  .video-grid :deep(.video-card) {
+    width: calc(50% - 8px);
+  }
 }
 </style>

@@ -443,4 +443,87 @@ class VideoServiceTest {
         assertEquals(1, result.getLatestVideos().size());
         assertEquals("Only Video", result.getHotVideos().get(0).getTitle());
     }
+
+    // ===== getVideosByUploaderId tests =====
+
+    @Test
+    @DisplayName("getVideosByUploaderId returns user's videos with uploader info")
+    void test_getVideosByUploaderId_returnsUserVideos() {
+        Video video1 = new Video();
+        video1.setId(1L);
+        video1.setTitle("User Video 1");
+        video1.setUploaderId(1L);
+        video1.setViews(100);
+
+        Video video2 = new Video();
+        video2.setId(2L);
+        video2.setTitle("User Video 2");
+        video2.setUploaderId(1L);
+        video2.setViews(50);
+
+        User uploader = new User();
+        uploader.setId(1L);
+        uploader.setUsername("uploader1");
+        uploader.setAvatar("/avatars/a1.png");
+
+        doAnswer(invocation -> {
+            Page<Video> page = invocation.getArgument(0);
+            page.setRecords(List.of(video1, video2));
+            page.setTotal(2L);
+            return page;
+        }).when(videoMapper).selectPage(any(Page.class), any());
+
+        when(userMapper.selectById(1L)).thenReturn(uploader);
+
+        Page<VideoListResponse> result = videoService.getVideosByUploaderId(1L, 1, 20);
+
+        assertEquals(2, result.getRecords().size());
+        assertEquals(2L, result.getTotal());
+        assertEquals("uploader1", result.getRecords().get(0).getUploaderName());
+        assertEquals("/avatars/a1.png", result.getRecords().get(0).getUploaderAvatar());
+    }
+
+    @Test
+    @DisplayName("getVideosByUploaderId returns empty page for user with no videos")
+    void test_getVideosByUploaderId_emptyForUserWithNoVideos() {
+        doAnswer(invocation -> {
+            Page<Video> page = invocation.getArgument(0);
+            page.setRecords(List.of());
+            page.setTotal(0L);
+            return page;
+        }).when(videoMapper).selectPage(any(Page.class), any());
+
+        Page<VideoListResponse> result = videoService.getVideosByUploaderId(999L, 1, 20);
+
+        assertEquals(0, result.getRecords().size());
+        assertEquals(0L, result.getTotal());
+    }
+
+    @Test
+    @DisplayName("getVideosByUploaderId handles pagination correctly")
+    void test_getVideosByUploaderId_pagination() {
+        Video video = new Video();
+        video.setId(1L);
+        video.setTitle("User Video");
+        video.setUploaderId(1L);
+        video.setViews(100);
+
+        User uploader = new User();
+        uploader.setId(1L);
+        uploader.setUsername("uploader1");
+
+        doAnswer(invocation -> {
+            Page<Video> page = invocation.getArgument(0);
+            page.setRecords(List.of(video));
+            page.setTotal(10L); // 10 total, but only 1 in this page
+            return page;
+        }).when(videoMapper).selectPage(any(Page.class), any());
+
+        when(userMapper.selectById(1L)).thenReturn(uploader);
+
+        Page<VideoListResponse> result = videoService.getVideosByUploaderId(1L, 2, 1);
+
+        assertEquals(1, result.getRecords().size());
+        assertEquals(10L, result.getTotal());
+    }
 }

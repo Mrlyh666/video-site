@@ -358,4 +358,26 @@ public class VideoService {
         }
         return records;
     }
+
+    /**
+     * Get paginated video list by uploader ID.
+     *
+     * @param uploaderId  the ID of the user whose videos to fetch
+     * @param pageNum     page number (1-based)
+     * @param pageSize    page size
+     * @return Page<VideoListResponse> with uploader info
+     */
+    public Page<VideoListResponse> getVideosByUploaderId(Long uploaderId, int pageNum, int pageSize) {
+        Page<Video> page = new Page<>(pageNum, pageSize);
+        LambdaQueryWrapper<Video> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(Video::getUploaderId, uploaderId)
+               .orderByDesc(Video::getCreatedAt);
+        videoMapper.selectPage(page, wrapper);
+
+        List<VideoListResponse> records = toResponseList(page.getRecords());
+
+        Page<VideoListResponse> result = new Page<>(pageNum, pageSize, page.getTotal());
+        result.setRecords(records);
+        return result;
+    }
 }

@@ -1,9 +1,12 @@
 package com.videosite.controller;
 
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.videosite.common.Result;
 import com.videosite.dto.UserProfileRequest;
+import com.videosite.dto.VideoListResponse;
 import com.videosite.entity.User;
 import com.videosite.service.UserService;
+import com.videosite.service.VideoService;
 import jakarta.validation.Valid;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -24,9 +27,11 @@ import java.io.IOException;
 public class UserController {
 
     private final UserService userService;
+    private final VideoService videoService;
 
-    public UserController(UserService userService) {
+    public UserController(UserService userService, VideoService videoService) {
         this.userService = userService;
+        this.videoService = videoService;
     }
 
     @GetMapping("/{id}")
@@ -37,6 +42,14 @@ public class UserController {
         }
         user.setPassword(null);
         return Result.success(user);
+    }
+
+    @GetMapping("/{id}/videos")
+    public Result<Page<VideoListResponse>> getUserVideos(
+            @PathVariable Long id,
+            @RequestParam(defaultValue = "1") int pageNum,
+            @RequestParam(defaultValue = "20") int pageSize) {
+        return Result.success(videoService.getVideosByUploaderId(id, pageNum, pageSize));
     }
 
     @PutMapping("/profile")

@@ -6,6 +6,7 @@
       </div>
       <img v-else :src="video.thumbnail" class="thumbnail" :alt="video.title" loading="lazy" />
       <span class="duration" v-if="video.duration">{{ formatDuration(video.duration) }}</span>
+      <span class="views-overlay">▶ {{ formatViews(video.views) }}</span>
     </div>
     <div class="info">
       <h3 class="title">{{ video.title }}</h3>
@@ -17,7 +18,6 @@
         <span class="uploader-name">{{ video.uploaderName || '未知用户' }}</span>
       </div>
       <div class="stats">
-        <span class="views">▶ {{ formatViews(video.views) }}</span>
         <span class="time">{{ formatTime(video.createdAt) }}</span>
       </div>
     </div>
@@ -39,6 +39,7 @@ function formatDuration(seconds) {
 }
 
 function formatViews(views) {
+  if (!views) return 0
   if (views >= 10000) return `${(views / 10000).toFixed(1)}万`
   return views
 }
@@ -63,10 +64,12 @@ function formatTime(createdAt) {
   width: 245px;
   margin: 0 12px 24px 0;
   cursor: pointer;
-  transition: transform 0.2s;
+  transition: transform 0.2s, box-shadow 0.2s;
+  border-radius: 6px;
 }
 .video-card:hover {
-  transform: translateY(-3px);
+  transform: translateY(-4px);
+  box-shadow: 0 4px 12px rgba(0,0,0,0.12);
 }
 .thumbnail-wrapper {
   position: relative;
@@ -101,9 +104,19 @@ function formatTime(createdAt) {
   font-size: 12px;
   padding: 1px 4px;
   border-radius: 2px;
+  line-height: 1.4;
+}
+.views-overlay {
+  position: absolute;
+  bottom: 4px;
+  left: 4px;
+  color: #fff;
+  font-size: 12px;
+  text-shadow: 0 1px 2px rgba(0,0,0,0.6);
+  line-height: 1.4;
 }
 .info {
-  padding-top: 8px;
+  padding: 8px 4px 0;
 }
 .title {
   font-size: 14px;
@@ -152,12 +165,8 @@ function formatTime(createdAt) {
   color: #9499a0;
   display: flex;
   align-items: center;
-  gap: 8px;
-}
-.views {
-  color: #9499a0;
 }
 .time {
-  margin-left: auto;
+  font-size: 12px;
 }
 </style>
