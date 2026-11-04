@@ -5,21 +5,17 @@ import com.videosite.common.Result;
 import com.videosite.dto.RecommendResponse;
 import com.videosite.dto.VideoDetailResponse;
 import com.videosite.dto.VideoListResponse;
-import com.videosite.dto.VideoUploadResponse;
 import com.videosite.service.VideoService;
 import org.springframework.core.io.Resource;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.multipart.MultipartFile;
-
-import java.io.IOException;
 
 @RestController
 @RequestMapping("/api/videos")
@@ -29,17 +25,6 @@ public class VideoController {
 
     public VideoController(VideoService videoService) {
         this.videoService = videoService;
-    }
-
-    @PostMapping("/upload")
-    public Result<VideoUploadResponse> upload(
-            @RequestParam("file") MultipartFile file,
-            @RequestParam("title") String title,
-            @RequestParam(value = "description", required = false) String description
-    ) throws IOException {
-        Long userId = (Long) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
-        VideoUploadResponse response = videoService.uploadVideo(file, title, description, userId);
-        return Result.success(response);
     }
 
     @GetMapping
@@ -87,5 +72,18 @@ public class VideoController {
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType("video/mp4"))
                 .body(resource);
+    }
+
+    /**
+     * 撤下视频（软删除）。仅上传者本人可操作。
+     *
+     * @param id 视频 ID
+     * @return Result<Void>，成功返回 200，失败返回错误信息
+     */
+    @DeleteMapping("/{id}")
+    public Result<Void> delete(@PathVariable Long id) {
+        Long userId = (Long) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+        videoService.deleteVideo(id, userId);
+        return Result.success();
     }
 }

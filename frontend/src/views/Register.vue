@@ -1,9 +1,15 @@
 <template>
   <div class="register-page">
-    <el-card class="register-card">
-      <template #header>
-        <h2 style="text-align: center; margin: 0;">注册</h2>
-      </template>
+    <div class="register-card">
+      <!-- YouTube Logo -->
+      <div class="logo">
+        <svg width="28" height="20" viewBox="0 0 28 20" fill="none">
+          <rect width="28" height="20" rx="5" fill="#FF0000"/>
+          <path d="M11 6L18 10L11 14V6z" fill="#fff"/>
+        </svg>
+        <span class="logo-text">视频站</span>
+      </div>
+      <h2 class="title">注册</h2>
       <el-form ref="formRef" :model="form" :rules="rules" label-width="0" @submit.prevent="handleRegister">
         <el-form-item prop="username">
           <el-input v-model="form.username" placeholder="用户名 (3-20字符)" size="large" :prefix-icon="User" />
@@ -21,10 +27,11 @@
           <el-button type="primary" size="large" style="width: 100%;" @click="handleRegister">注册</el-button>
         </el-form-item>
       </el-form>
-      <div style="text-align: center;">
-        <el-link type="primary" @click="router.push('/login')">已有账号？去登录</el-link>
+      <div class="link-row">
+        <span>已有账号？</span>
+        <a href="#" @click.prevent="router.push('/login')">去登录</a>
       </div>
-    </el-card>
+    </div>
   </div>
 </template>
 
@@ -95,9 +102,50 @@ const handleRegister = async () => {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #f0f2f5;
+  background: #fff;
+  padding: 20px;
 }
 .register-card {
   width: 400px;
+  max-width: 100%;
+  padding: 40px 36px;
+  background: #fff;
+  border-radius: 16px;
+  box-shadow: 0 1px 6px rgba(0,0,0,0.08);
+}
+.logo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin-bottom: 24px;
+}
+.logo-text {
+  font-size: 20px;
+  font-weight: 700;
+  color: #0f0f0f;
+  letter-spacing: -1px;
+}
+.title {
+  text-align: center;
+  font-size: 24px;
+  font-weight: 500;
+  color: #0f0f0f;
+  margin: 0 0 24px 0;
+}
+.link-row {
+  text-align: center;
+  font-size: 14px;
+  color: #606060;
+  margin-top: 16px;
+}
+.link-row a {
+  color: #0f0f0f;
+  font-weight: 500;
+  text-decoration: none;
+  margin-left: 4px;
+}
+.link-row a:hover {
+  text-decoration: underline;
 }
 </style>

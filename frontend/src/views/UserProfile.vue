@@ -18,6 +18,12 @@
               @click="startEdit"
             >编辑资料</el-button>
             <div v-else class="action-buttons">
+              <el-button
+                :type="following ? 'default' : 'primary'"
+                round
+                size="small"
+                @click="handleFollow"
+              >{{ following ? '已关注' : '+ 关注' }}</el-button>
               <el-button type="primary" round size="small" @click="goMessages">私信</el-button>
             </div>
           </div>
@@ -25,6 +31,12 @@
           <div class="stats">
             <span class="stat-item">
               <strong>{{ totalVideos }}</strong> 投稿
+            </span>
+            <span class="stat-item">
+              <strong>{{ fansCount }}</strong> 粉丝
+            </span>
+            <span class="stat-item">
+              <strong>{{ followeeCount }}</strong> 关注
             </span>
             <span class="stat-item">
               <strong>{{ formatJoinDate(user.createdAt) }}</strong> 加入
@@ -54,11 +66,19 @@
         <p v-else>该用户还没有投稿视频</p>
       </div>
       <div v-else class="video-grid">
-        <VideoCard
-          v-for="video in videos"
-          :key="video.id"
-          :video="video"
-        />
+        <div v-for="video in videos" :key="video.id" class="video-card-wrap">
+          <VideoCard
+            :video="video"
+          />
+          <div v-if="isOwner" class="video-actions">
+            <el-button
+              size="small"
+              type="danger"
+              plain
+              @click.stop="handleDeleteVideo(video)"
+            >撤下</el-button>
+          </div>
+        </div>
       </div>
       <div v-if="videos.length > 0" class="pagination-wrap">
         <el-pagination
@@ -68,6 +88,87 @@
           layout="prev, pager, next"
           @current-change="fetchVideos"
         />
+      </div>
+    </div>
+
+    <!-- 收藏 Tab -->
+    <div v-if="activeTab === 'favorites'" class="video-section">
+      <div v-if="collectGroups.length === 0" class="empty-state">
+        <div class="empty-icon">⭐</div>
+        <p>该用户还没有收藏任何视频</p>
+      </div>
+      <template v-else>
+        <div class="collect-group-grid">
+          <div v-for="g in collectGroups" :key="g.id" class="collect-group-card" @click="toggleGroup(g.id)">
+            <div class="cg-name">{{ g.name }}</div>
+            <div class="cg-count">{{ g.videoCount }} 个视频</div>
+          </div>
+        </div>
+        <div v-if="activeGroup" class="group-videos">
+          <h3 class="group-title">{{ activeGroup.name }} · {{ groupVideos.length }} 个视频</h3>
+          <div class="video-grid">
+            <VideoCard v-for="v in groupVideos" :key="v.id" :video="v" />
+          </div>
+          <div v-if="groupVideos.length === 0" class="empty-state"><p>该收藏夹暂无视频</p></div>
+        </div>
+      </template>
+    </div>
+
+    <!-- 合集 Tab -->
+    <div v-if="activeTab === 'collections'" class="video-section">
+      <div v-if="collections.length === 0" class="empty-state">
+        <div class="empty-icon">📦</div>
+        <p v-if="isOwner">还没有创建合集</p>
+        <p v-else>该用户还没有创建合集</p>
+      </div>
+      <div v-else class="collect-group-grid">
+        <div
+          v-for="c in collections"
+          :key="c.id"
+          class="collect-group-card"
+          @click="goCollection(c.id)"
+        >
+          <div class="cg-name">{{ c.name }}</div>
+          <div class="cg-count">{{ c.videoCount }} 个视频</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 关注 Tab -->
+    <div v-if="activeTab === 'following'" class="video-section">
+      <div v-if="followingList.length === 0" class="empty-state">
+        <div class="empty-icon">👥</div>
+        <p>该用户还没有关注任何人</p>
+      </div>
+      <div v-else class="user-list">
+        <div v-for="u in followingList" :key="u.userId" class="user-item" @click="goUser(u.userId)">
+          <el-avatar :size="40" :src="u.avatar">
+            <template v-if="!u.avatar">{{ (u.username || '?').charAt(0).toUpperCase() }}</template>
+          </el-avatar>
+          <div class="user-item-info">
+            <div class="user-item-name">{{ u.username }}</div>
+            <div class="user-item-counts">{{ u.fansCount }} 粉丝 · {{ u.followeeCount }} 关注</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 粉丝 Tab -->
+    <div v-if="activeTab === 'followers'" class="video-section">
+      <div v-if="followersList.length === 0" class="empty-state">
+        <div class="empty-icon">👥</div>
+        <p>该用户还没有任何粉丝</p>
+      </div>
+      <div v-else class="user-list">
+        <div v-for="u in followersList" :key="u.userId" class="user-item" @click="goUser(u.userId)">
+          <el-avatar :size="40" :src="u.avatar">
+            <template v-if="!u.avatar">{{ (u.username || '?').charAt(0).toUpperCase() }}</template>
+          </el-avatar>
+          <div class="user-item-info">
+            <div class="user-item-name">{{ u.username }}</div>
+            <div class="user-item-counts">{{ u.fansCount }} 粉丝 · {{ u.followeeCount }} 关注</div>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -123,10 +224,13 @@
 <script setup>
 import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import request from '../api/request'
 import { useUserStore } from '../stores/user'
 import VideoCard from '../components/VideoCard.vue'
+import * as social from '../api/social'
+import * as collectionApi from '../api/collection'
+import { deleteVideo } from '../api/video'
 
 const route = useRoute()
 const router = useRouter()
@@ -148,11 +252,29 @@ const activeTab = ref('videos')
 const tabs = [
   { key: 'videos', label: '投稿视频' },
   { key: 'favorites', label: '收藏' },
+  { key: 'collections', label: '合集' },
   { key: 'following', label: '关注' },
   { key: 'followers', label: '粉丝' },
 ]
 
 const isOwner = computed(() => userStore.userId === Number(route.params.id))
+
+// 关注状态与计数
+const following = ref(false)
+const fansCount = ref(0)
+const followeeCount = ref(0)
+
+// 收藏 Tab
+const collectGroups = ref([])
+const activeGroup = ref(null)
+const groupVideos = ref([])
+
+// 合集 Tab
+const collections = ref([])
+
+// 关注/粉丝列表
+const followingList = ref([])
+const followersList = ref([])
 
 async function fetchUser() {
   try {
@@ -174,6 +296,130 @@ async function fetchVideos() {
     videos.value = []
     totalVideos.value = 0
   }
+}
+
+// ===== 撤下视频 =====
+async function handleDeleteVideo(video) {
+  try {
+    await ElMessageBox.confirm(
+      `确定要撤下「${video.title}」吗？撤下后视频将不再对外展示。`,
+      '撤下视频',
+      { type: 'warning', confirmButtonText: '确认撤下', cancelButtonText: '取消' }
+    )
+  } catch {
+    return // 用户取消
+  }
+  try {
+    await deleteVideo(video.id)
+    ElMessage.success('视频已撤下')
+    // 刷新列表：如果当前页删空了且 pageNum>1，回退一页
+    if (videos.value.length === 1 && pageNum.value > 1) {
+      pageNum.value--
+    }
+    fetchVideos()
+  } catch (e) {
+    // 错误消息已在 request.js 拦截器中显示
+  }
+}
+
+// ===== 关注 =====
+async function fetchFollowStatus() {
+  try {
+    const res = await social.getFollowStatus(Number(route.params.id))
+    if (res.code === 200) {
+      following.value = res.data.following
+      fansCount.value = res.data.fansCount || 0
+      followeeCount.value = res.data.followeeCount || 0
+    }
+  } catch (e) { /* 未登录则 following=false */ }
+}
+
+async function handleFollow() {
+  if (!userStore.isLoggedIn) {
+    ElMessage.warning('请先登录')
+    router.push('/login')
+    return
+  }
+  try {
+    const res = await social.toggleFollow(Number(route.params.id))
+    if (res.code === 200) {
+      following.value = res.data
+      ElMessage.success(following.value ? '关注成功' : '已取消关注')
+      fetchFollowStatus()
+    }
+  } catch (e) {
+    ElMessage.error('操作失败')
+  }
+}
+
+// ===== 收藏 Tab =====
+async function fetchCollectGroups() {
+  try {
+    const res = await social.getGroupsByUser(Number(route.params.id))
+    if (res.code === 200) {
+      collectGroups.value = res.data || []
+    }
+  } catch (e) {
+    collectGroups.value = []
+  }
+}
+
+async function toggleGroup(groupId) {
+  if (activeGroup.value && activeGroup.value.id === groupId) {
+    activeGroup.value = null
+    groupVideos.value = []
+    return
+  }
+  const group = collectGroups.value.find(g => g.id === groupId)
+  if (!group) return
+  try {
+    const res = await social.getGroupVideos(groupId)
+    if (res.code === 200) {
+      groupVideos.value = res.data || []
+      activeGroup.value = group
+    }
+  } catch (e) {
+    groupVideos.value = []
+  }
+}
+
+// ===== 合集 Tab =====
+async function fetchCollections() {
+  try {
+    const res = await collectionApi.getCollectionsByUser(Number(route.params.id))
+    if (res.code === 200) {
+      collections.value = res.data || []
+    }
+  } catch (e) {
+    collections.value = []
+  }
+}
+
+function goCollection(collectionId) {
+  router.push(`/collection/${collectionId}`)
+}
+
+// ===== 关注/粉丝列表 =====
+async function fetchFollowingList() {
+  try {
+    const res = await social.getFollowing(Number(route.params.id))
+    followingList.value = res.data || []
+  } catch (e) {
+    followingList.value = []
+  }
+}
+
+async function fetchFollowersList() {
+  try {
+    const res = await social.getFollowers(Number(route.params.id))
+    followersList.value = res.data || []
+  } catch (e) {
+    followersList.value = []
+  }
+}
+
+function goUser(userId) {
+  router.push(`/user/${userId}`)
 }
 
 function startEdit() {
@@ -238,20 +484,37 @@ async function saveProfile() {
 onMounted(() => {
   fetchUser()
   fetchVideos()
+  fetchFollowStatus()
 })
 
 watch(() => route.params.id, () => {
   pageNum.value = 1
+  activeTab.value = 'videos'
+  activeGroup.value = null
+  groupVideos.value = []
+  collections.value = []
+  followingList.value = []
+  followersList.value = []
+  following.value = false
+  fansCount.value = 0
+  followeeCount.value = 0
   fetchUser()
   fetchVideos()
+  fetchFollowStatus()
+})
+
+// Tab 切换时懒加载对应列表
+watch(activeTab, (tab) => {
+  if (tab === 'favorites') fetchCollectGroups()
+  if (tab === 'collections') fetchCollections()
+  if (tab === 'following') fetchFollowingList()
+  if (tab === 'followers') fetchFollowersList()
 })
 </script>
 
 <style scoped>
 .user-space {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 0 16px 40px;
+  padding: 0 24px 40px;
 }
 
 /* 头部区域 */
@@ -263,7 +526,7 @@ watch(() => route.params.id, () => {
   position: absolute;
   top: 0; left: 0; right: 0;
   height: 180px;
-  background: linear-gradient(135deg, #fb7299 0%, #f06292 50%, #f48fb1 100%);
+  background: linear-gradient(135deg, #FF0000 0%, #CC0000 100%);
   border-radius: 0 0 12px 12px;
 }
 .header-content {
@@ -299,8 +562,8 @@ watch(() => route.params.id, () => {
 }
 .username {
   font-size: 22px;
-  font-weight: 700;
-  color: #18191c;
+  font-weight: 500;
+  color: #0f0f0f;
   margin: 0;
 }
 .action-buttons {
@@ -309,7 +572,7 @@ watch(() => route.params.id, () => {
 }
 .bio {
   font-size: 14px;
-  color: #61666d;
+  color: #606060;
   margin: 0 0 12px 0;
   line-height: 1.5;
 }
@@ -319,65 +582,150 @@ watch(() => route.params.id, () => {
 }
 .stat-item {
   font-size: 14px;
-  color: #9499a0;
+  color: #606060;
 }
 .stat-item strong {
   font-size: 16px;
-  color: #18191c;
-  font-weight: 600;
+  color: #0f0f0f;
+  font-weight: 500;
 }
 
 /* Tab 栏 */
 .tab-bar {
   display: flex;
   gap: 32px;
-  border-bottom: 1px solid #e3e5e7;
+  border-bottom: 1px solid #e5e5e5;
   margin-bottom: 24px;
 }
 .tab-item {
   padding: 10px 0;
   font-size: 15px;
-  color: #61666d;
+  color: #606060;
   cursor: pointer;
   border-bottom: 2px solid transparent;
   transition: color 0.2s;
 }
 .tab-item:hover {
-  color: #fb7299;
+  color: #0f0f0f;
 }
 .tab-item.active {
-  color: #fb7299;
-  font-weight: 600;
-  border-bottom-color: #fb7299;
+  color: #0f0f0f;
+  font-weight: 500;
+  border-bottom-color: #0f0f0f;
 }
 
-/* 视频网格 */
+/* 视频网格 - YouTube 风格 */
 .video-section {
   min-height: 300px;
 }
 .video-grid {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
   gap: 16px;
 }
-.video-grid :deep(.video-card) {
-  width: calc(25% - 12px);
-  margin: 0;
+.video-card-wrap {
+  position: relative;
+  border-radius: 12px;
+  overflow: visible;
+}
+.video-actions {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 1;
+}
+
+/* 收藏夹卡片 */
+.collect-group-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 12px;
+  margin-bottom: 24px;
+}
+.collect-group-card {
+  padding: 16px;
+  background: #fff;
+  border-radius: 12px;
+  border: 1px solid #e5e5e5;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.collect-group-card:hover {
+  border-color: #0f0f0f;
+  background: #f9f9f9;
+}
+.cg-name {
+  font-size: 14px;
+  font-weight: 500;
+  color: #0f0f0f;
+  margin-bottom: 4px;
+}
+.cg-count {
+  font-size: 12px;
+  color: #606060;
+}
+.group-videos {
+  margin-top: 16px;
+}
+.group-title {
+  font-size: 15px;
+  font-weight: 500;
+  color: #0f0f0f;
+  margin: 0 0 12px 0;
+}
+
+/* 关注/粉丝列表 */
+.user-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.user-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  background: #fff;
+  border-radius: 12px;
+  border: 1px solid #e5e5e5;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.user-item:hover {
+  border-color: #0f0f0f;
+  background: #f9f9f9;
+}
+.user-item-info {
+  flex: 1;
+}
+.user-item-name {
+  font-size: 14px;
+  font-weight: 500;
+  color: #0f0f0f;
+}
+.user-item-counts {
+  font-size: 12px;
+  color: #606060;
+  margin-top: 2px;
 }
 
 /* 空状态 */
 .empty-state {
   text-align: center;
   padding: 60px 0;
-  color: #9499a0;
+  color: #606060;
 }
 .empty-icon {
   font-size: 48px;
   margin-bottom: 12px;
 }
 .empty-state a {
-  color: #fb7299;
+  color: #0f0f0f;
+  font-weight: 500;
   text-decoration: none;
+}
+.empty-state a:hover {
+  text-decoration: underline;
 }
 
 /* 分页 */
@@ -405,12 +753,12 @@ watch(() => route.params.id, () => {
   gap: 8px;
   cursor: pointer;
   border: 1px dashed #d9d9d9;
-  border-radius: 8px;
+  border-radius: 12px;
   padding: 16px;
   transition: border-color 0.2s;
 }
 .avatar-upload-area:hover {
-  border-color: #fb7299;
+  border-color: #0f0f0f;
 }
 .upload-hint {
   font-size: 12px;
@@ -437,8 +785,8 @@ watch(() => route.params.id, () => {
     flex-direction: column;
     gap: 8px;
   }
-  .video-grid :deep(.video-card) {
-    width: calc(50% - 8px);
+  .video-grid {
+    grid-template-columns: 1fr;
   }
 }
 </style>

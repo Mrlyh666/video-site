@@ -24,19 +24,36 @@ public class JwtUtil {
     }
 
     /**
-     * Generate a JWT token with userId and username.
+     * Generate a JWT token with userId, username, and role.
      * Uses HS256 signing with the configured secret key.
      */
-    public String generateToken(Long userId, String username) {
+    public String generateToken(Long userId, String username, String role) {
         Date now = new Date();
         Date expiryDate = new Date(now.getTime() + expiration);
         return Jwts.builder()
                 .subject(username)
                 .claim("userId", userId)
+                .claim("role", role)
                 .issuedAt(now)
                 .expiration(expiryDate)
                 .signWith(key)
                 .compact();
+    }
+
+    /**
+     * Extract the role claim from a JWT token.
+     * Returns null if the token does not contain a role claim.
+     */
+    public String getRole(String token) {
+        Jws<Claims> jws = Jwts.parser()
+                .verifyWith(key)
+                .build()
+                .parseSignedClaims(token);
+        Object role = jws.getPayload().get("role");
+        if (role != null) {
+            return role.toString();
+        }
+        return null;
     }
 
     /**

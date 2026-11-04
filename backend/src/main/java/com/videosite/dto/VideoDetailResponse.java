@@ -18,5 +18,7 @@ public class VideoDetailResponse {
     private Integer likes;
     private Integer duration;
     private Long fileSize;
+    private Long collectionId;
+    private String collectionName;
     private LocalDateTime createdAt;
 }

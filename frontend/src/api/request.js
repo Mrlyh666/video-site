@@ -9,9 +9,17 @@ const request = axios.create({
 // 请求拦截器
 request.interceptors.request.use(
   (config) => {
-    const token = localStorage.getItem('token')
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`
+    // 管理员 API 使用 admin_token，普通 API 使用 token
+    if (config.url && config.url.startsWith('/admin/')) {
+      const adminToken = localStorage.getItem('admin_token')
+      if (adminToken) {
+        config.headers.Authorization = `Bearer ${adminToken}`
+      }
+    } else {
+      const token = localStorage.getItem('token')
+      if (token) {
+        config.headers.Authorization = `Bearer ${token}`
+      }
     }
     return config
   },
@@ -32,11 +40,20 @@ request.interceptors.response.use(
   },
   (error) => {
     if (error.response && error.response.status === 401) {
-      ElMessage.error('未登录或登录已过期')
-      localStorage.removeItem('token')
-      localStorage.removeItem('userId')
-      localStorage.removeItem('username')
-      window.location.href = '/login'
+      const isAdminRequest = error.config?.url?.startsWith('/admin/')
+      if (isAdminRequest) {
+        ElMessage.error('管理员登录已过期')
+        localStorage.removeItem('admin_token')
+        localStorage.removeItem('adminId')
+        localStorage.removeItem('admin_username')
+        window.location.href = '/admin/login'
+      } else {
+        ElMessage.error('未登录或登录已过期')
+        localStorage.removeItem('token')
+        localStorage.removeItem('userId')
+        localStorage.removeItem('username')
+        window.location.href = '/login'
+      }
     } else {
       ElMessage.error(error.message || '网络错误')
     }

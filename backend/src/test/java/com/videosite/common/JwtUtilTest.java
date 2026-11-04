@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class JwtUtilTest {
 
-    private static final String SECRET = "myVideoSiteSecretKey1234567890123456789012345678901234567890";
+    private static final String SECRET = "dev_only_secret_not_for_production_use_32chars_min";
     private static final long EXPIRATION = 86400000L; // 24 hours
 
     private JwtUtil jwtUtil;
@@ -30,7 +30,7 @@ class JwtUtilTest {
     void test_generateAndParseToken_returnsOriginalUserId() {
         Long userId = 1L;
         String username = "testuser";
-        String token = jwtUtil.generateToken(userId, username);
+        String token = jwtUtil.generateToken(userId, username, "USER");
         assertNotNull(token);
         Long parsedUserId = jwtUtil.parseToken(token);
         assertEquals(userId, parsedUserId);
@@ -41,7 +41,7 @@ class JwtUtilTest {
     void test_generateToken_containsUsernameAsSubject() {
         Long userId = 1L;
         String username = "testuser";
-        String token = jwtUtil.generateToken(userId, username);
+        String token = jwtUtil.generateToken(userId, username, "USER");
 
         SecretKey key = Keys.hmacShaKeyFor(SECRET.getBytes(StandardCharsets.UTF_8));
         Claims claims = Jwts.parser()
@@ -62,7 +62,7 @@ class JwtUtilTest {
     @DisplayName("parseToken throws JwtException for expired token")
     void test_parseExpiredToken_throwsJwtException() {
         JwtUtil expiredUtil = new JwtUtil(SECRET, -1L); // already expired
-        String token = expiredUtil.generateToken(1L, "testuser");
+        String token = expiredUtil.generateToken(1L, "testuser", "USER");
         assertThrows(JwtException.class, () -> expiredUtil.parseToken(token));
     }
 
@@ -70,7 +70,7 @@ class JwtUtilTest {
     @DisplayName("parseToken throws JwtException when token signed with different secret")
     void test_parseToken_wrongSecret_throwsJwtException() {
         JwtUtil otherUtil = new JwtUtil("aDifferentSecretKey1234567890123456789012345678901234567890", EXPIRATION);
-        String token = otherUtil.generateToken(1L, "testuser");
+        String token = otherUtil.generateToken(1L, "testuser", "USER");
         assertThrows(JwtException.class, () -> jwtUtil.parseToken(token));
     }
 }

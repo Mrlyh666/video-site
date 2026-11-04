@@ -1,36 +1,53 @@
 <template>
-  <div class="video-card" @click="$router.push(`/video/${video.id}`)">
+  <div class="yt-video-card" @click="$router.push(`/video/${video.id}`)">
+    <!-- 缩略图区域 -->
     <div class="thumbnail-wrapper">
       <div class="thumbnail-placeholder" v-if="!video.thumbnail">
-        <span class="duration" v-if="video.duration">{{ formatDuration(video.duration) }}</span>
+        <svg width="48" height="48" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2zm7 3v10l8-5z"/>
+        </svg>
       </div>
       <img v-else :src="video.thumbnail" class="thumbnail" :alt="video.title" loading="lazy" />
+      <!-- 时长标签 -->
       <span class="duration" v-if="video.duration">{{ formatDuration(video.duration) }}</span>
-      <span class="views-overlay">▶ {{ formatViews(video.views) }}</span>
     </div>
-    <div class="info">
-      <h3 class="title">{{ video.title }}</h3>
-      <div class="uploader" @click.stop="$router.push(`/user/${video.uploaderId}`)">
-        <el-avatar :size="20" class="uploader-avatar">
-          <img v-if="video.uploaderAvatar" :src="video.uploaderAvatar" class="avatar-img" />
-          <template v-else>{{ (video.uploaderName || '?').charAt(0).toUpperCase() }}</template>
-        </el-avatar>
-        <span class="uploader-name">{{ video.uploaderName || '未知用户' }}</span>
-      </div>
-      <div class="stats">
-        <span class="time">{{ formatTime(video.createdAt) }}</span>
+    <!-- 信息区域：YouTube 风格横向布局 -->
+    <div class="card-info">
+      <el-avatar :size="36" class="channel-avatar" @click.stop="$router.push(`/user/${video.uploaderId}`)">
+        <img v-if="video.uploaderAvatar" :src="video.uploaderAvatar" class="avatar-img" />
+        <template v-else>{{ (video.uploaderName || '?').charAt(0).toUpperCase() }}</template>
+      </el-avatar>
+      <div class="info-text">
+        <h3 class="title" v-html="displayTitle"></h3>
+        <div class="channel-name" @click.stop="$router.push(`/user/${video.uploaderId}`)">
+          {{ video.uploaderName || '未知用户' }}
+        </div>
+        <div class="stats">
+          <span>{{ formatViews(video.views) }} 次观看</span>
+          <span class="dot">·</span>
+          <span>{{ formatTime(video.createdAt) }}</span>
+        </div>
       </div>
     </div>
   </div>
 </template>
 
 <script setup>
-defineProps({
+import { computed } from 'vue'
+import { highlight } from '../utils/highlight'
+
+const props = defineProps({
   video: {
     type: Object,
     required: true
+  },
+  highlightKeyword: {
+    type: String,
+    default: ''
   }
 })
+
+const displayTitle = computed(() => highlight(props.video.title, props.highlightKeyword))
 
 function formatDuration(seconds) {
   const mins = Math.floor(seconds / 60)
@@ -53,30 +70,33 @@ function formatTime(createdAt) {
   if (days === 0) return '今天'
   if (days === 1) return '昨天'
   if (days < 7) return `${days}天前`
-  return `${date.getFullYear()}-${(date.getMonth() + 1).toString().padStart(2, '0')}-${date.getDate().toString().padStart(2, '0')}`
+  return `${date.getMonth() + 1}月${date.getDate()}日`
 }
 </script>
 
 <style scoped>
-.video-card {
-  display: inline-block;
-  vertical-align: top;
-  width: 245px;
-  margin: 0 12px 24px 0;
+.yt-video-card {
+  display: flex;
+  flex-direction: column;
   cursor: pointer;
-  transition: transform 0.2s, box-shadow 0.2s;
-  border-radius: 6px;
+  transition: transform 0.2s;
+  border-radius: 12px;
+  overflow: hidden;
 }
-.video-card:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 4px 12px rgba(0,0,0,0.12);
+.yt-video-card:hover {
+  transform: scale(1.02);
 }
+.yt-video-card:hover .title {
+  color: #0f0f0f;
+}
+
+/* 缩略图 */
 .thumbnail-wrapper {
   position: relative;
   width: 100%;
   aspect-ratio: 16/9;
-  background: #f4f5f7;
-  border-radius: 4px;
+  background: #e5e5e5;
+  border-radius: 12px;
   overflow: hidden;
 }
 .thumbnail {
@@ -91,61 +111,32 @@ function formatTime(createdAt) {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, #f4f5f7, #e8e9ec);
-  font-size: 40px;
-  color: #c0c4cc;
+  background: linear-gradient(135deg, #e5e5e5, #d0d0d0);
+  color: #999;
 }
 .duration {
   position: absolute;
-  bottom: 4px;
-  right: 4px;
-  background: rgba(0, 0, 0, 0.7);
+  bottom: 8px;
+  right: 8px;
+  background: rgba(0, 0, 0, 0.8);
   color: #fff;
   font-size: 12px;
-  padding: 1px 4px;
-  border-radius: 2px;
-  line-height: 1.4;
+  font-weight: 500;
+  padding: 1px 6px;
+  border-radius: 4px;
+  line-height: 1.6;
 }
-.views-overlay {
-  position: absolute;
-  bottom: 4px;
-  left: 4px;
-  color: #fff;
-  font-size: 12px;
-  text-shadow: 0 1px 2px rgba(0,0,0,0.6);
-  line-height: 1.4;
-}
-.info {
-  padding: 8px 4px 0;
-}
-.title {
-  font-size: 14px;
-  font-weight: 400;
-  line-height: 20px;
-  margin: 0 0 6px 0;
-  color: #18191c;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.uploader {
-  font-size: 12px;
-  color: #9499a0;
-  margin-bottom: 4px;
-  cursor: pointer;
+
+/* 信息区域 */
+.card-info {
   display: flex;
-  align-items: center;
-  gap: 6px;
+  gap: 12px;
+  padding: 12px 0;
 }
-.uploader:hover {
-  color: #fb7299;
-}
-.uploader-avatar {
+.channel-avatar {
   flex-shrink: 0;
-  background: #fb7299;
-  color: #fff;
-  font-size: 11px;
+  border-radius: 50%;
+  cursor: pointer;
 }
 .avatar-img {
   width: 100%;
@@ -153,20 +144,80 @@ function formatTime(createdAt) {
   object-fit: cover;
   display: block;
 }
-.uploader-name {
-  font-size: 12px;
-  color: #9499a0;
+.info-text {
+  flex: 1;
+  min-width: 0;
 }
-.uploader:hover .uploader-name {
-  color: #fb7299;
+.title {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  margin: 0 0 4px 0;
+  color: #0f0f0f;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.channel-name {
+  font-size: 12px;
+  color: #606060;
+  margin-bottom: 2px;
+  cursor: pointer;
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.channel-name:hover {
+  color: #0f0f0f;
 }
 .stats {
   font-size: 12px;
-  color: #9499a0;
+  color: #606060;
   display: flex;
   align-items: center;
+  gap: 4px;
 }
-.time {
-  font-size: 12px;
+.dot {
+  color: #909090;
+}
+
+/* 搜索高亮 - YouTube 风格红色 */
+:deep(.search-highlight) {
+  color: #FF0000;
+  background: transparent;
+  font-weight: 600;
+}
+
+/* 移动端适配 */
+@media (max-width: 640px) {
+  .yt-video-card {
+    border-radius: 8px;
+  }
+  .thumbnail-wrapper {
+    border-radius: 8px;
+  }
+  .card-info {
+    gap: 8px;
+    padding: 8px 0;
+  }
+  .channel-avatar {
+    width: 28px !important;
+    height: 28px !important;
+  }
+  .title {
+    font-size: 13px;
+    line-height: 18px;
+    -webkit-line-clamp: 2;
+  }
+  .channel-name, .stats {
+    font-size: 11px;
+  }
+  .duration {
+    font-size: 11px;
+    bottom: 4px;
+    right: 4px;
+  }
 }
 </style>

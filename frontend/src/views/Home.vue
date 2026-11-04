@@ -1,77 +1,33 @@
 <template>
-  <div class="home">
-    <!-- 顶部导航栏 -->
-    <header class="header">
-      <div class="header-content">
-        <div class="logo" @click="router.push('/')">
-          <span class="logo-icon">▶</span>
-          <span class="logo-text">视频站</span>
-        </div>
-        <div class="search-bar">
-          <el-input
-            v-model="searchQuery"
-            placeholder="搜索视频"
-            class="search-input"
-            @keyup.enter="handleSearch"
-          >
-            <template #append>
-              <el-button @click="handleSearch">搜索</el-button>
-            </template>
-          </el-input>
-        </div>
-        <div class="header-actions">
-          <template v-if="userStore.isLoggedIn">
-            <el-button size="small" @click="router.push('/messages')">私信</el-button>
-            <el-button type="primary" size="small" @click="router.push('/upload')">投稿</el-button>
-            <el-avatar :size="32" class="avatar" @click="router.push(`/user/${userStore.userId}`)">
-              <img v-if="userStore.avatar" :src="userStore.avatar" class="avatar-img" />
-              <template v-else>{{ userStore.username.charAt(0).toUpperCase() }}</template>
-            </el-avatar>
-            <span class="username">{{ userStore.username }}</span>
-            <el-button text size="small" @click="handleLogout">退出</el-button>
-          </template>
-          <template v-else>
-            <el-button size="small" @click="router.push('/login')">登录</el-button>
-            <el-button type="primary" size="small" @click="router.push('/register')">注册</el-button>
-          </template>
-        </div>
-      </div>
-    </header>
-
-    <!-- 热门推荐：横向滚动 -->
-    <section v-if="recommendations.hotVideos" class="hot-section">
-      <div class="section-header">
-        <h3 class="section-title">🔥 热门推荐</h3>
-      </div>
-      <div class="hot-scroll">
-        <div v-for="video in recommendations.hotVideos" :key="'hot-' + video.id" class="hot-card-wrapper">
-          <VideoCard :video="video" />
-        </div>
-      </div>
-    </section>
-
-    <!-- 最新推荐：网格 -->
-    <section v-if="recommendations.latestVideos" class="latest-section">
-      <h3 class="section-title">🆕 最新推荐</h3>
-      <div class="video-grid">
-        <VideoCard v-for="video in recommendations.latestVideos" :key="'latest-' + video.id" :video="video" />
-      </div>
-    </section>
-
-    <!-- 分隔线 -->
-    <div class="divider"></div>
-
-    <!-- 分类标签栏 -->
+  <div class="home-content">
+    <!-- 分类导航栏（吸顶） -->
     <nav class="category-bar">
-      <span class="category-item active">{{ sortLabel }}</span>
-      <span class="category-item" @click="changeSort('latest')">最新</span>
-      <span class="category-item" @click="changeSort('views')">最多播放</span>
+      <div class="category-scroll">
+        <div
+          v-for="tag in tags"
+          :key="tag.id"
+          class="category-item"
+          :class="{ active: sortBy === tag.sortBy }"
+          @click="changeSort(tag.sortBy)"
+        >
+          <span class="tag-label">{{ tag.label }}</span>
+          <template v-if="tag.custom">
+            <span class="tag-actions">
+              <span class="tag-edit" title="编辑" @click.stop="openEditDialog(tag)">✎</span>
+              <span class="tag-delete" title="删除" @click.stop="handleDeleteTag(tag)">×</span>
+            </span>
+          </template>
+        </div>
+        <div class="category-add" @click="openAddDialog">+ 添加</div>
+      </div>
     </nav>
 
     <!-- 视频网格 -->
     <main class="content">
       <div v-loading="loading" class="video-grid">
-        <VideoCard v-for="video in videos" :key="video.id" :video="video" />
+        <TransitionGroup name="shuffle">
+          <VideoCard v-for="video in videos" :key="video.id" :video="video" />
+        </TransitionGroup>
         <div v-if="!loading && videos.length === 0" class="empty">
           <p>暂无视频</p>
         </div>
@@ -86,19 +42,48 @@
         />
       </div>
     </main>
+
+    <!-- 换一换浮动按钮 -->
+    <button class="shuffle-fab" :disabled="loading" @click="shuffleVideos">
+      <el-icon class="shuffle-fab-icon" :class="{ spinning: loading }">
+        <Refresh />
+      </el-icon>
+      <span class="shuffle-fab-label">换一换</span>
+    </button>
+
+    <!-- 添加/编辑标签弹窗 -->
+    <el-dialog
+      v-model="dialogVisible"
+      :title="editingTag ? '编辑标签' : '添加标签'"
+      width="400px"
+      :close-on-click-modal="false"
+      :destroy-on-close="true"
+    >
+      <el-form label-width="80px">
+        <el-form-item label="标签名称">
+          <el-input v-model="formData.label" placeholder="如：最受欢迎" maxlength="20" show-word-limit />
+        </el-form-item>
+        <el-form-item label="排序方式">
+          <el-select v-model="formData.sortBy" style="width: 100%">
+            <el-option label="最新" value="latest" />
+            <el-option label="最多播放" value="views" />
+          </el-select>
+        </el-form-item>
+        <el-form-item>
+          <el-button type="primary" @click="saveTag">保存</el-button>
+          <el-button @click="dialogVisible = false">取消</el-button>
+        </el-form-item>
+      </el-form>
+    </el-dialog>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { Refresh } from '@element-plus/icons-vue'
 import request from '../api/request'
-import { useUserStore } from '../stores/user'
 import VideoCard from '../components/VideoCard.vue'
-
-const router = useRouter()
-const userStore = useUserStore()
 
 const videos = ref([])
 const loading = ref(false)
@@ -107,18 +92,102 @@ const pageSize = 20
 const total = ref(0)
 const totalPages = computed(() => Math.ceil(total.value / pageSize))
 const sortBy = ref('latest')
-const sortLabel = computed(() => sortBy.value === 'latest' ? '最新' : '最多播放')
-const searchQuery = ref('')
 
-const recommendations = ref({ hotVideos: null, latestVideos: null })
+// 默认标签（不可删除）
+const defaultTags = [
+  { id: 'latest', label: '最新', sortBy: 'latest', custom: false },
+  { id: 'views', label: '最多播放', sortBy: 'views', custom: false }
+]
 
-async function fetchRecommendations() {
+// 所有标签（默认 + 自定义）
+const tags = ref([])
+const STORAGE_KEY = 'video_sort_tags'
+const SORT_KEY = 'video_sort_by'
+
+function loadTags() {
   try {
-    const res = await request.get('/videos/recommendations')
-    recommendations.value = res.data
-  } catch (e) {
-    // 推荐失败不影响首页其他功能
+    const raw = localStorage.getItem(STORAGE_KEY)
+    const customTags = raw ? JSON.parse(raw) : []
+    tags.value = [...defaultTags, ...customTags]
+  } catch {
+    tags.value = [...defaultTags]
   }
+  // 恢复上次选中的排序
+  const savedSort = localStorage.getItem(SORT_KEY)
+  if (savedSort) sortBy.value = savedSort
+}
+
+function saveCustomTags() {
+  const custom = tags.value.filter(t => t.custom)
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(custom))
+  localStorage.setItem(SORT_KEY, sortBy.value)
+}
+
+// 添加/编辑标签弹窗
+const dialogVisible = ref(false)
+const editingTag = ref(null)
+const formData = reactive({ label: '', sortBy: 'latest' })
+
+function openAddDialog() {
+  editingTag.value = null
+  formData.label = ''
+  formData.sortBy = 'latest'
+  dialogVisible.value = true
+}
+
+function openEditDialog(tag) {
+  editingTag.value = tag
+  formData.label = tag.label
+  formData.sortBy = tag.sortBy
+  dialogVisible.value = true
+}
+
+function saveTag() {
+  const label = formData.label.trim()
+  if (!label) {
+    ElMessage.warning('请输入标签名称')
+    return
+  }
+  if (editingTag.value) {
+    // 编辑现有标签
+    editingTag.value.label = label
+    editingTag.value.sortBy = formData.sortBy
+    ElMessage.success('标签已更新')
+  } else {
+    // 添加新标签
+    if (tags.value.some(t => t.label === label)) {
+      ElMessage.warning('标签名称已存在')
+      return
+    }
+    tags.value.push({
+      id: 'custom_' + Date.now(),
+      label,
+      sortBy: formData.sortBy,
+      custom: true
+    })
+    ElMessage.success('标签已添加')
+  }
+  saveCustomTags()
+  dialogVisible.value = false
+}
+
+function handleDeleteTag(tag) {
+  ElMessageBox.confirm(
+    `确定要删除标签「${tag.label}」吗？`,
+    '删除标签',
+    { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' }
+  ).then(() => {
+    tags.value = tags.value.filter(t => t.id !== tag.id)
+    saveCustomTags()
+    // 如果删除的标签的排序方式不再被任何标签使用，切换到最新
+    const hasSameSort = tags.value.some(t => t.sortBy === tag.sortBy)
+    if (!hasSameSort && sortBy.value === tag.sortBy) {
+      sortBy.value = 'latest'
+      pageNum.value = 1
+      fetchVideos()
+    }
+    ElMessage.success('标签已删除')
+  }).catch(() => {})
 }
 
 async function fetchVideos() {
@@ -137,216 +206,256 @@ async function fetchVideos() {
   }
 }
 
+async function shuffleVideos() {
+  loading.value = true
+  try {
+    pageNum.value = 1
+    const res = await request.get('/videos', {
+      params: { pageNum: pageNum.value, pageSize: pageSize, sortBy: 'random' }
+    })
+    const data = res.data
+    videos.value = data.records || []
+    total.value = data.total || 0
+  } catch (e) {
+    ElMessage.error('换一换失败')
+  } finally {
+    loading.value = false
+  }
+}
+
 function changeSort(sort) {
+  if (sortBy.value === sort) return
   sortBy.value = sort
   pageNum.value = 1
+  saveCustomTags()
   fetchVideos()
-}
-
-function handleSearch() {
-  const kw = searchQuery.value.trim()
-  if (!kw) return
-  router.push({ path: '/search', query: { keyword: kw } })
-}
-
-function handleLogout() {
-  userStore.logout()
-  ElMessage.success('已退出登录')
-  router.push('/')
 }
 
 onMounted(() => {
-  fetchRecommendations()
+  loadTags()
   fetchVideos()
+})
+
+onUnmounted(() => {
+  dialogVisible.value = false
 })
 </script>
 
 <style scoped>
-.home {
-  background: #f4f5f7;
-  min-height: 100vh;
+.home-content {
+  padding-bottom: 40px;
 }
 
-/* 顶部导航栏 */
-.header {
-  background: #fff;
-  border-bottom: 1px solid #e8e9eb;
+/* 分类导航栏 - YouTube 风格，吸顶 */
+.category-bar {
   position: sticky;
   top: 0;
-  z-index: 100;
+  z-index: 50;
+  background: #fff;
+  border-bottom: 1px solid #e5e5e5;
 }
-.header-content {
-  max-width: 1200px;
-  margin: 0 auto;
-  display: flex;
-  align-items: center;
-  height: 56px;
-  padding: 0 20px;
-  gap: 24px;
-}
-.logo {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  cursor: pointer;
-  flex-shrink: 0;
-}
-.logo-icon {
-  color: #fb7299;
-  font-size: 24px;
-}
-.logo-text {
-  font-size: 20px;
-  font-weight: bold;
-  color: #fb7299;
-}
-.search-bar {
-  flex: 1;
-  max-width: 480px;
-}
-.search-input :deep(.el-input-group__append) {
-  background: #fb7299;
-  border-color: #fb7299;
-}
-.search-input :deep(.el-input-group__append .el-button) {
-  color: #fff;
-}
-.header-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
-.avatar {
-  cursor: pointer;
-}
-.avatar-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-.username {
-  font-size: 14px;
-  color: #61666d;
-}
-
-/* 推荐区域 */
-.hot-section,
-.latest-section {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 0 20px;
-}
-.section-header {
-  padding: 20px 0 12px;
-}
-.section-title {
-  font-size: 16px;
-  font-weight: 600;
-  color: #18191c;
-  margin: 0;
-}
-.hot-section .section-title {
-  margin-bottom: 12px;
-}
-.latest-section {
-  margin-top: 8px;
-}
-.latest-section .section-title {
-  padding: 16px 0 12px;
-}
-
-/* 热门推荐：横向滚动 */
-.hot-scroll {
+.category-scroll {
   display: flex;
   gap: 12px;
   overflow-x: auto;
-  padding-bottom: 12px;
+  padding: 12px 24px;
+  scrollbar-width: none;
 }
-.hot-scroll::-webkit-scrollbar {
-  height: 6px;
-}
-.hot-scroll::-webkit-scrollbar-track {
-  background: #e8e9eb;
-  border-radius: 3px;
-}
-.hot-scroll::-webkit-scrollbar-thumb {
-  background: #c9ccd0;
-  border-radius: 3px;
-}
-.hot-card-wrapper {
-  flex-shrink: 0;
-  width: 280px;
-}
-
-/* 分隔线 */
-.divider {
-  max-width: 1200px;
-  margin: 16px auto;
-  padding: 0 20px;
-}
-.divider::before {
-  content: '';
-  display: block;
-  height: 1px;
-  background: #e8e9eb;
-}
-
-/* 分类标签栏 */
-.category-bar {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 16px 20px 8px;
-  display: flex;
-  gap: 24px;
+.category-scroll::-webkit-scrollbar {
+  display: none;
 }
 .category-item {
-  font-size: 16px;
-  color: #61666d;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 16px;
+  border-radius: 8px;
+  font-size: 14px;
+  color: #606060;
   cursor: pointer;
-  padding: 4px 0;
-  transition: color 0.2s;
+  white-space: nowrap;
+  transition: all 0.2s;
+  flex-shrink: 0;
 }
 .category-item:hover {
-  color: #fb7299;
+  background: #f2f2f2;
+  color: #0f0f0f;
 }
 .category-item.active {
-  color: #fb7299;
-  font-weight: 600;
-  position: relative;
+  background: #0f0f0f;
+  color: #fff;
 }
-.category-item.active::after {
-  content: '';
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  height: 2px;
-  background: #fb7299;
-  border-radius: 1px;
+.category-item.active:hover {
+  background: #0f0f0f;
+}
+.tag-label {
+  white-space: nowrap;
+}
+.tag-actions {
+  display: flex;
+  gap: 2px;
+  margin-left: 4px;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.category-item:hover .tag-actions {
+  opacity: 0.6;
+}
+.tag-edit, .tag-delete {
+  font-size: 12px;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 4px;
+  line-height: 1;
+}
+.tag-edit:hover, .tag-delete:hover {
+  opacity: 1;
+  background: rgba(0, 0, 0, 0.1);
+}
+.category-item.active .tag-edit:hover,
+.category-item.active .tag-delete:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+.category-add {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  padding: 8px 16px;
+  cursor: pointer;
+  color: #606060;
+  font-size: 14px;
+  border-radius: 8px;
+  border: 1px dashed #d9d9d9;
+  white-space: nowrap;
+  transition: all 0.2s;
+}
+.category-add:hover {
+  color: #0f0f0f;
+  border-color: #0f0f0f;
 }
 
-/* 视频网格 */
+/* 视频网格 - YouTube 风格 */
 .content {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 0 20px 40px;
+  padding: 24px 24px 0;
 }
 .video-grid {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 16px 16px;
   min-height: 400px;
 }
 .empty {
   width: 100%;
   text-align: center;
   padding: 80px 0;
-  color: #9499a0;
+  color: #606060;
+  grid-column: 1 / -1;
 }
 .pagination {
   display: flex;
   justify-content: center;
   margin-top: 40px;
+}
+
+/* 换一换浮动按钮 */
+.shuffle-fab {
+  position: fixed;
+  right: 32px;
+  bottom: 32px;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 12px 20px;
+  border: none;
+  border-radius: 24px;
+  background: #fb7299;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  box-shadow: 0 4px 16px rgba(251, 114, 153, 0.4);
+  transition: all 0.2s;
+}
+.shuffle-fab:hover:not(:disabled) {
+  background: #f25c88;
+  transform: translateY(-2px);
+  box-shadow: 0 6px 20px rgba(251, 114, 153, 0.5);
+}
+.shuffle-fab:active:not(:disabled) {
+  transform: translateY(0);
+}
+.shuffle-fab:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+.shuffle-fab-icon {
+  font-size: 18px;
+}
+.shuffle-fab-icon.spinning {
+  animation: shuffle-spin 0.8s linear infinite;
+}
+.shuffle-fab-label {
+  white-space: nowrap;
+}
+
+@keyframes shuffle-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+/* TransitionGroup 平滑重排动画 */
+.shuffle-move {
+  transition: transform 0.4s ease;
+}
+.shuffle-enter-active,
+.shuffle-leave-active {
+  transition: all 0.4s ease;
+}
+.shuffle-enter-from,
+.shuffle-leave-to {
+  opacity: 0;
+  transform: scale(0.85);
+}
+
+/* 响应式 */
+@media (max-width: 1024px) {
+  .video-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px;
+  }
+}
+@media (max-width: 640px) {
+  .video-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+  }
+  .category-scroll {
+    padding: 10px 12px;
+  }
+  .category-item {
+    padding: 6px 12px;
+    font-size: 13px;
+  }
+  .content {
+    padding: 0 8px;
+  }
+  /* 换一换按钮缩小 */
+  .shuffle-fab {
+    right: 16px;
+    bottom: 16px;
+    padding: 10px 14px;
+    font-size: 13px;
+  }
+  .shuffle-fab-label {
+    display: none;
+  }
+  .shuffle-fab {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    justify-content: center;
+    border-radius: 50%;
+  }
 }
 </style>

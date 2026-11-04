@@ -19,9 +19,10 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
-import org.springframework.web.multipart.MultipartFile;
+import org.springframework.core.io.Resource;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -44,6 +45,12 @@ class VideoServiceTest {
     @Mock
     private Cache cache;
 
+    @Mock
+    private VideoMetadataService videoMetadataService;
+
+    @Mock
+    private CollectionService collectionService;
+
     @TempDir
     Path tempDir;
 
@@ -52,78 +59,53 @@ class VideoServiceTest {
     @BeforeEach
     void setUp() {
         lenient().when(cacheManager.getCache("recommendations")).thenReturn(cache);
-        videoService = new VideoService(videoMapper, userMapper, tempDir.toString(), cacheManager);
+        videoService = new VideoService(videoMapper, userMapper, collectionService, videoMetadataService, tempDir.toString(), cacheManager);
     }
 
-    // ===== uploadVideo tests (Task 2, Chapter 3) =====
+    // ===== finalizeVideo tests (Task 2, Chapter 11: 分片上传合并入库) =====
 
     @Test
-    @DisplayName("uploadVideo with valid file returns VideoUploadResponse")
-    void test_uploadVideo_validFile() throws IOException {
-        MultipartFile file = mock(MultipartFile.class);
-        when(file.isEmpty()).thenReturn(false);
-        when(file.getSize()).thenReturn(1024L);
-        when(file.getOriginalFilename()).thenReturn("test.mp4");
+    @DisplayName("finalizeVideo 移动合并文件、插入 Video、返回响应")
+    void test_finalizeVideo_validFile() throws IOException {
+        // 准备合并后的临时文件（非真实视频，缩略图生成会 best-effort 跳过）
+        Path mergedFile = tempDir.resolve("merged.mp4");
+        Files.write(mergedFile, "video-data".getBytes());
+
         doAnswer(invocation -> {
             Video v = invocation.getArgument(0);
             v.setId(1L);
             return 1;
         }).when(videoMapper).insert(any(Video.class));
 
-        VideoUploadResponse response = videoService.uploadVideo(file, "Test Video", "A test video", 1L);
+        VideoUploadResponse response = videoService.finalizeVideo(mergedFile, "test.mp4", "Test Video", "A test video", 1L, null);
 
         assertNotNull(response.getVideoId());
         assertEquals(1L, response.getVideoId());
         assertTrue(response.getFilename().endsWith(".mp4"));
         assertTrue(response.getUrl().startsWith("/videos/"));
+        // 临时文件已移动到存储目录
+        assertFalse(Files.exists(mergedFile));
     }
 
     @Test
-    @DisplayName("uploadVideo with empty file throws IllegalArgumentException")
-    void test_uploadVideo_emptyFile() throws IOException {
-        MultipartFile file = mock(MultipartFile.class);
-        when(file.isEmpty()).thenReturn(true);
+    @DisplayName("finalizeVideo 不支持的扩展名抛 IllegalArgumentException")
+    void test_finalizeVideo_wrongFileType() throws IOException {
+        Path mergedFile = tempDir.resolve("merged.txt");
+        Files.write(mergedFile, "data".getBytes());
 
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
-                () -> videoService.uploadVideo(file, "Test", "Desc", 1L));
-        assertEquals("文件不能为空", exception.getMessage());
-    }
-
-    @Test
-    @DisplayName("uploadVideo with wrong file type throws IllegalArgumentException")
-    void test_uploadVideo_wrongFileType() throws IOException {
-        MultipartFile file = mock(MultipartFile.class);
-        when(file.isEmpty()).thenReturn(false);
-        when(file.getSize()).thenReturn(1024L);
-        when(file.getOriginalFilename()).thenReturn("test.txt");
-
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
-                () -> videoService.uploadVideo(file, "Test", "Desc", 1L));
+                () -> videoService.finalizeVideo(mergedFile, "test.txt", "Test", "Desc", 1L, null));
         assertEquals("不支持的视频格式", exception.getMessage());
     }
 
     @Test
-    @DisplayName("uploadVideo with file too large throws IllegalArgumentException")
-    void test_uploadVideo_fileTooLarge() throws IOException {
-        MultipartFile file = mock(MultipartFile.class);
-        when(file.isEmpty()).thenReturn(false);
-        when(file.getSize()).thenReturn(1500L * 1024 * 1024); // 1500MB
-
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
-                () -> videoService.uploadVideo(file, "Test", "Desc", 1L));
-        assertEquals("文件大小超过1GB限制", exception.getMessage());
-    }
-
-    @Test
-    @DisplayName("uploadVideo sets correct fields on Video entity before insert")
-    void test_uploadVideo_setsCorrectFields() throws IOException {
-        MultipartFile file = mock(MultipartFile.class);
-        when(file.isEmpty()).thenReturn(false);
-        when(file.getSize()).thenReturn(2048L);
-        when(file.getOriginalFilename()).thenReturn("myvideo.mov");
+    @DisplayName("finalizeVideo 设置正确的 Video 实体字段")
+    void test_finalizeVideo_setsCorrectFields() throws IOException {
+        Path mergedFile = tempDir.resolve("merged.mov");
+        Files.write(mergedFile, "video-data-2048".getBytes());
         when(videoMapper.insert(any(Video.class))).thenReturn(1);
 
-        videoService.uploadVideo(file, "My Title", "My Description", 5L);
+        videoService.finalizeVideo(mergedFile, "myvideo.mov", "My Title", "My Description", 5L, null);
 
         ArgumentCaptor<Video> videoCaptor = ArgumentCaptor.forClass(Video.class);
         verify(videoMapper).insert(videoCaptor.capture());
@@ -131,9 +113,52 @@ class VideoServiceTest {
         assertEquals("My Title", video.getTitle());
         assertEquals("My Description", video.getDescription());
         assertEquals(5L, video.getUploaderId());
-        assertEquals(2048L, video.getFileSize());
+        // fileSize = Files.size(target)，大于 0
+        assertTrue(video.getFileSize() > 0);
         assertTrue(video.getFilename().endsWith(".mov"));
         assertTrue(video.getUrl().startsWith("/videos/"));
+    }
+
+    @Test
+    @DisplayName("finalizeVideo 插入后触发异步元数据生成")
+    void test_finalizeVideo_triggersAsyncMetadata() throws IOException {
+        Path mergedFile = tempDir.resolve("merged.mp4");
+        Files.write(mergedFile, "video-data".getBytes());
+        doAnswer(invocation -> {
+            Video v = invocation.getArgument(0);
+            v.setId(1L);
+            return 1;
+        }).when(videoMapper).insert(any(Video.class));
+
+        videoService.finalizeVideo(mergedFile, "vid.mp4", "Title", "Desc", 1L, null);
+
+        // 验证异步元数据生成被调用（带 videoId + 文件路径）
+        verify(videoMetadataService).generateMetadata(eq(1L), any(Path.class));
+        // 插入的 Video 不设 duration（异步填充）
+        ArgumentCaptor<Video> videoCaptor = ArgumentCaptor.forClass(Video.class);
+        verify(videoMapper).insert(videoCaptor.capture());
+        assertNull(videoCaptor.getValue().getDuration());
+    }
+
+    @Test
+    @DisplayName("finalizeVideo 异步元数据生成失败不影响上传")
+    void test_finalizeVideo_asyncMetadataFailsGracefully() throws IOException {
+        Path mergedFile = tempDir.resolve("merged.mp4");
+        Files.write(mergedFile, "video-data".getBytes());
+        doAnswer(invocation -> {
+            Video v = invocation.getArgument(0);
+            v.setId(1L);
+            return 1;
+        }).when(videoMapper).insert(any(Video.class));
+        // generateMetadata 抛异常（视频被删等）——上传不应受影响
+        doThrow(new RuntimeException("video deleted")).when(videoMetadataService).generateMetadata(anyLong(), any(Path.class));
+
+        VideoUploadResponse response = videoService.finalizeVideo(mergedFile, "vid.mp4", "Title", "Desc", 1L, null);
+
+        assertNotNull(response.getVideoId());
+        ArgumentCaptor<Video> videoCaptor = ArgumentCaptor.forClass(Video.class);
+        verify(videoMapper).insert(videoCaptor.capture());
+        assertNull(videoCaptor.getValue().getDuration());
     }
 
     // ===== getVideoList tests (Task 1, Chapter 4) =====
@@ -525,5 +550,89 @@ class VideoServiceTest {
 
         assertEquals(1, result.getRecords().size());
         assertEquals(10L, result.getTotal());
+    }
+
+    // ===== deleteVideo tests (撤下视频) =====
+
+    @Test
+    @DisplayName("deleteVideo 上传者撤下自己的视频，软删除并清除缓存")
+    void test_deleteVideo_ownerSuccess() {
+        Video video = new Video();
+        video.setId(1L);
+        video.setUploaderId(1L);
+        video.setIsDeleted(0);
+
+        when(videoMapper.selectById(1L)).thenReturn(video);
+        when(videoMapper.deleteById(1L)).thenReturn(1);
+
+        videoService.deleteVideo(1L, 1L);
+
+        // @TableLogic 将 deleteById 转为软删除
+        verify(videoMapper).deleteById(1L);
+        verify(cache).clear(); // 推荐缓存已清除
+    }
+
+    @Test
+    @DisplayName("deleteVideo 非上传者操作抛出 IllegalArgumentException")
+    void test_deleteVideo_notOwnerThrows() {
+        Video video = new Video();
+        video.setId(1L);
+        video.setUploaderId(2L); // 视频属于用户2
+        video.setIsDeleted(0);
+
+        when(videoMapper.selectById(1L)).thenReturn(video);
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> videoService.deleteVideo(1L, 1L));
+        assertEquals("无权操作该视频", ex.getMessage());
+        verify(videoMapper, never()).deleteById(any(Long.class));
+    }
+
+    @Test
+    @DisplayName("deleteVideo 视频不存在抛出 IllegalArgumentException")
+    void test_deleteVideo_notFoundThrows() {
+        when(videoMapper.selectById(999L)).thenReturn(null);
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> videoService.deleteVideo(999L, 1L));
+        assertEquals("视频不存在或已撤下", ex.getMessage());
+        verify(videoMapper, never()).deleteById(any(Long.class));
+    }
+
+    @Test
+    @DisplayName("deleteVideo 已撤下的视频再次撤下抛出异常")
+    void test_deleteVideo_alreadyDeletedThrows() {
+        // @TableLogic 使 selectById 对已撤下视频返回 null
+        when(videoMapper.selectById(1L)).thenReturn(null);
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> videoService.deleteVideo(1L, 1L));
+        assertEquals("视频不存在或已撤下", ex.getMessage());
+        verify(videoMapper, never()).deleteById(any(Long.class));
+    }
+
+    // ===== getVideoDetail / getVideoStreamResource — 已撤下视频 =====
+
+    @Test
+    @DisplayName("getVideoDetail 已撤下视频返回 null")
+    void test_getVideoDetail_deletedVideoReturnsNull() {
+        // @TableLogic 使 selectById 对已撤下视频返回 null
+        when(videoMapper.selectById(1L)).thenReturn(null);
+
+        VideoDetailResponse detail = videoService.getVideoDetail(1L);
+
+        assertNull(detail);
+        verify(videoMapper, never()).updateById(any(Video.class));
+    }
+
+    @Test
+    @DisplayName("getVideoStreamResource 已撤下视频返回 null")
+    void test_getVideoStreamResource_deletedVideoReturnsNull() {
+        // @TableLogic 使 selectById 对已撤下视频返回 null
+        when(videoMapper.selectById(1L)).thenReturn(null);
+
+        Resource resource = videoService.getVideoStreamResource(1L);
+
+        assertNull(resource);
     }
 }

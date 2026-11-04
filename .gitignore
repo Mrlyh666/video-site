@@ -27,3 +27,24 @@ backend/uploads/avatars/*
 
 # Superpowers workspace
 .superpowers/
+
+# Reference project (not part of this project)
+aigcbilibili-main/
+
+# Root-level empty uploads dir
+uploads/
+
+# Runtime logs
+backend/*.log
+backend/backend-restart.log
+
+# Environment files
+.env
+.env.local
+
+# OS files
+Thumbs.db
+
+# Coverage
+backend/target/
+frontend/coverage/

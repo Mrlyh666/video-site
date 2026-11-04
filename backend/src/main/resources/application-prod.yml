@@ -3,7 +3,7 @@ server:
 
 spring:
   datasource:
-    url: jdbc:mysql://192.168.1.101:3306/video_site?useSSL=false&serverTimezone=Asia/Shanghai&characterEncoding=UTF-8&allowPublicKeyRetrieval=true
+    url: jdbc:mysql://${MYSQL_HOST:192.168.1.101}:3306/video_site?useSSL=false&serverTimezone=Asia/Shanghai&characterEncoding=UTF-8&allowPublicKeyRetrieval=true
     username: ${MYSQL_USERNAME:root}
     password: ${MYSQL_PASSWORD}
     driver-class-name: com.mysql.cj.jdbc.Driver
@@ -28,6 +28,7 @@ jwt:
 
 video:
   upload-path: /data/videos/
+  chunk-path: /data/chunks/  # 分片临时目录（放在 upload-path 之外）
 
 avatar:
   upload-path: /data/avatars/

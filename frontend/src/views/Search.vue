@@ -1,67 +1,60 @@
 <template>
-  <div class="search-page">
-    <!-- 顶部导航栏 -->
-    <header class="header">
-      <div class="header-content">
-        <div class="logo" @click="router.push('/')">
-          <span class="logo-icon">▶</span>
-          <span class="logo-text">视频站</span>
-        </div>
-        <div class="search-bar">
-          <el-input
-            v-model="keyword"
-            placeholder="搜索视频"
-            class="search-input"
-            @keyup.enter="onSearchSubmit"
-          >
-            <template #append>
-              <el-button @click="onSearchSubmit">搜索</el-button>
-            </template>
-          </el-input>
-        </div>
-        <div class="header-actions">
-          <template v-if="userStore.isLoggedIn">
-            <el-button size="small" @click="router.push('/messages')">私信</el-button>
-            <el-button type="primary" size="small" @click="router.push('/upload')">投稿</el-button>
-            <el-avatar :size="32" class="avatar" @click="router.push(`/user/${userStore.userId}`)">
-              <img v-if="userStore.avatar" :src="userStore.avatar" class="avatar-img" />
-              <template v-else>{{ userStore.username.charAt(0).toUpperCase() }}</template>
-            </el-avatar>
-            <span class="username">{{ userStore.username }}</span>
-            <el-button text size="small" @click="handleLogout">退出</el-button>
-          </template>
-          <template v-else>
-            <el-button size="small" @click="router.push('/login')">登录</el-button>
-            <el-button type="primary" size="small" @click="router.push('/register')">注册</el-button>
-          </template>
-        </div>
-      </div>
-    </header>
+  <div class="search-content">
+    <!-- 搜索结果统计 -->
+    <div v-if="searched" class="result-header">
+      <span v-if="!keyword.trim()" class="result-count">全部视频（共 {{ totalVideos }} 个）</span>
+      <span v-else class="result-count">搜索"{{ searchedKeyword }}"，找到 {{ totalVideos }} 个视频、{{ totalUsers }} 个用户</span>
+    </div>
 
-    <!-- 搜索结果 -->
-    <main class="content">
-      <div v-if="searched" class="result-header">
-        <span class="result-count">搜索"{{ searchedKeyword }}"，找到 {{ total }} 个结果</span>
-      </div>
+    <!-- 视频结果 -->
+    <section v-if="searched && totalVideos > 0" class="result-section">
+      <div class="section-title">视频</div>
       <div v-loading="loading" class="video-grid">
-        <VideoCard v-for="video in results" :key="video.id" :video="video" />
-        <div v-if="!loading && searched && results.length === 0" class="empty">
-          <p>未找到相关视频</p>
-        </div>
-        <div v-if="!loading && !searched" class="empty">
-          <p>输入关键词开始搜索</p>
-        </div>
+        <VideoCard
+          v-for="video in videoResults"
+          :key="video.id"
+          :video="video"
+          :highlight-keyword="searchedKeyword"
+        />
       </div>
-      <div v-if="total > pageSize" class="pagination">
+      <div v-if="totalVideos > pageSize" class="pagination">
         <el-pagination
           v-model:current-page="pageNum"
           :page-size="pageSize"
-          :total="total"
+          :total="totalVideos"
           layout="prev, pager, next"
           @current-change="doSearch"
         />
       </div>
-    </main>
+    </section>
+
+    <!-- 用户结果 -->
+    <section v-if="searched && keyword.trim() && totalUsers > 0" class="result-section">
+      <div class="section-title">用户</div>
+      <div v-loading="loading" class="user-grid">
+        <div
+          v-for="u in userResults"
+          :key="u.userId"
+          class="user-card"
+          @click="router.push(`/user/${u.userId}`)"
+        >
+          <el-avatar :size="48" class="user-avatar">
+            <img v-if="u.avatar" :src="u.avatar" class="avatar-img" />
+            <template v-else>{{ (u.username || '?').charAt(0).toUpperCase() }}</template>
+          </el-avatar>
+          <div class="user-info">
+            <div class="user-name" v-html="highlight(u.username, searchedKeyword)"></div>
+            <div class="user-bio">{{ u.bio || '这个人很懒，什么都没写' }}</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 空状态 -->
+    <div v-if="!loading && searched && totalVideos === 0 && totalUsers === 0" class="empty">
+      <p v-if="!keyword.trim()">暂无视频</p>
+      <p v-else>未找到相关结果</p>
+    </div>
   </div>
 </template>
 
@@ -69,55 +62,61 @@
 import { ref, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import request from '../api/request'
-import { useUserStore } from '../stores/user'
 import VideoCard from '../components/VideoCard.vue'
+import { highlight } from '../utils/highlight'
+import * as searchApi from '../api/search'
+import request from '../api/request'
 
 const route = useRoute()
 const router = useRouter()
-const userStore = useUserStore()
 
 const keyword = ref('')
 const searched = ref(false)
 const searchedKeyword = ref('')
-const results = ref([])
+const videoResults = ref([])
+const userResults = ref([])
+const totalVideos = ref(0)
+const totalUsers = ref(0)
 const loading = ref(false)
-const total = ref(0)
 const pageNum = ref(1)
 const pageSize = 20
 
 async function doSearch() {
   const kw = keyword.value.trim()
-  if (!kw) {
-    ElMessage.warning('请输入搜索关键词')
-    return
-  }
   loading.value = true
   searched.value = true
   searchedKeyword.value = kw
+
   try {
-    const res = await request.get('/videos/search', {
-      params: { keyword: kw, pageNum: pageNum.value, pageSize: pageSize }
-    })
-    const data = res.data
-    results.value = data.records || []
-    total.value = data.total || 0
+    if (!kw) {
+      // 列表模式：调 GET /api/videos 获取全部视频
+      const listRes = await request.get('/videos', {
+        params: { pageNum: pageNum.value, pageSize, sortBy: 'latest' }
+      })
+      videoResults.value = listRes.data.records || []
+      totalVideos.value = listRes.data.total || 0
+      userResults.value = []
+      totalUsers.value = 0
+    } else {
+      // 搜索模式：关键词搜索视频 + 用户
+      const [videoRes, userRes] = await Promise.all([
+        searchApi.searchVideos(kw, pageNum.value, pageSize),
+        searchApi.searchUsers(kw, 1, 20)
+      ])
+      videoResults.value = videoRes.data.records || []
+      totalVideos.value = videoRes.data.total || 0
+      userResults.value = userRes.data.records || []
+      totalUsers.value = userRes.data.total || 0
+    }
   } catch (e) {
-    ElMessage.error('搜索失败')
+    ElMessage.error(kw ? '搜索失败' : '加载视频列表失败')
   } finally {
     loading.value = false
   }
 }
 
-function onSearchSubmit() {
-  const kw = keyword.value.trim()
-  if (!kw) return
-  // 更新 URL query，支持分享/刷新
-  router.push({ path: '/search', query: { keyword: kw } })
-}
-
 watch(() => route.query.keyword, (newKw) => {
-  if (newKw !== undefined && newKw !== keyword.value) {
+  if (newKw !== undefined) {
     keyword.value = newKw
     pageNum.value = 1
     doSearch()
@@ -126,110 +125,96 @@ watch(() => route.query.keyword, (newKw) => {
 
 onMounted(() => {
   const kw = route.query.keyword
-  if (kw) {
+  if (kw !== undefined) {
     keyword.value = kw
-    doSearch()
   }
+  pageNum.value = 1
+  doSearch()
 })
-
-function handleLogout() {
-  userStore.logout()
-  ElMessage.success('已退出登录')
-  router.push('/')
-}
 </script>
 
 <style scoped>
-.search-page {
-  background: #f4f5f7;
-  min-height: 100vh;
+.search-content {
+  padding: 24px 24px 40px;
 }
 
-.header {
-  background: #fff;
-  border-bottom: 1px solid #e8e9eb;
-  position: sticky;
-  top: 0;
-  z-index: 100;
-}
-.header-content {
-  max-width: 1200px;
-  margin: 0 auto;
-  display: flex;
-  align-items: center;
-  height: 56px;
-  padding: 0 20px;
-  gap: 24px;
-}
-.logo {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  cursor: pointer;
-  flex-shrink: 0;
-}
-.logo-icon {
-  color: #fb7299;
-  font-size: 24px;
-}
-.logo-text {
-  font-size: 20px;
-  font-weight: bold;
-  color: #fb7299;
-}
-.search-bar {
-  flex: 1;
-  max-width: 480px;
-}
-.search-input :deep(.el-input-group__append) {
-  background: #fb7299;
-  border-color: #fb7299;
-}
-.search-input :deep(.el-input-group__append .el-button) {
-  color: #fff;
-}
-.header-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
-.avatar {
-  cursor: pointer;
-}
-.avatar-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-.username {
-  font-size: 14px;
-  color: #61666d;
-}
-
-.content {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 0 20px 40px;
-}
 .result-header {
-  padding: 16px 0;
+  padding: 12px 0 20px;
 }
 .result-count {
   font-size: 14px;
-  color: #61666d;
+  color: #606060;
 }
+
+.result-section {
+  margin-bottom: 32px;
+}
+.section-title {
+  font-size: 16px;
+  font-weight: 500;
+  color: #0f0f0f;
+  padding: 8px 0;
+  border-bottom: 1px solid #e5e5e5;
+  margin-bottom: 16px;
+}
+
+/* 视频网格 - YouTube 风格 */
 .video-grid {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 16px;
   min-height: 400px;
 }
+
+/* 用户结果卡片 */
+.user-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 12px;
+}
+.user-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  background: #fff;
+  border-radius: 12px;
+  border: 1px solid #e5e5e5;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.user-card:hover {
+  border-color: #0f0f0f;
+  background: #f9f9f9;
+}
+.user-avatar {
+  flex-shrink: 0;
+  background: #FF0000;
+  color: #fff;
+}
+.user-info {
+  flex: 1;
+  min-width: 0;
+}
+.user-name {
+  font-size: 14px;
+  font-weight: 500;
+  color: #0f0f0f;
+}
+.user-bio {
+  font-size: 12px;
+  color: #606060;
+  margin-top: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .empty {
   width: 100%;
   text-align: center;
   padding: 80px 0;
-  color: #9499a0;
+  color: #606060;
 }
 .pagination {
   display: flex;

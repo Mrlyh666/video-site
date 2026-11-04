@@ -11,6 +11,16 @@ CREATE TABLE IF NOT EXISTS users (
     email VARCHAR(100) UNIQUE,
     avatar VARCHAR(255),
     bio TEXT,
+    is_banned TINYINT DEFAULT 0 COMMENT '是否封禁 0正常 1封禁',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 管理员表
+CREATE TABLE IF NOT EXISTS admins (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    username VARCHAR(50) NOT NULL UNIQUE,
+    password VARCHAR(255) NOT NULL,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -28,6 +38,9 @@ CREATE TABLE IF NOT EXISTS videos (
     likes INT DEFAULT 0,
     duration INT,
     file_size BIGINT,
+    is_deleted TINYINT DEFAULT 0 COMMENT '是否删除 0未删除 1已删除',
+    is_hidden TINYINT DEFAULT 0 COMMENT '是否下架 0可见 1已下架（管理员操作，可恢复）',
+    hide_reason VARCHAR(255) COMMENT '下架原因（管理员操作，上架后清空）',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     FOREIGN KEY (uploader_id) REFERENCES users(id)
@@ -54,4 +67,142 @@ CREATE TABLE IF NOT EXISTS comments (
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (video_id) REFERENCES videos(id) ON DELETE CASCADE,
     FOREIGN KEY (user_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 弹幕表（第九章：弹幕系统）
+CREATE TABLE IF NOT EXISTS danmaku (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    video_id BIGINT NOT NULL,
+    user_id BIGINT NOT NULL,
+    content VARCHAR(500) NOT NULL,
+    time_offset INT NOT NULL COMMENT '弹幕在视频中的时间偏移（毫秒）',
+    type VARCHAR(20) DEFAULT 'scroll' COMMENT '弹幕类型：scroll滚动/top顶部/bottom底部',
+    color VARCHAR(20) DEFAULT '#ffffff' COMMENT '弹幕颜色，十六进制',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (video_id) REFERENCES videos(id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES users(id),
+    KEY idx_danmaku_video (video_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ===== 第十章：点赞 / 收藏 / 关注 =====
+
+-- 点赞表：记录用户对视频的点赞，唯一约束防重复点赞
+CREATE TABLE IF NOT EXISTS video_likes (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    video_id BIGINT NOT NULL,
+    user_id BIGINT NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_video_user (video_id, user_id),
+    FOREIGN KEY (video_id) REFERENCES videos(id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 收藏夹表：用户创建的收藏夹分组
+CREATE TABLE IF NOT EXISTS collect_groups (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    user_id BIGINT NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 收藏关系表：用户将视频收藏到某个收藏夹
+CREATE TABLE IF NOT EXISTS video_collects (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    video_id BIGINT NOT NULL,
+    user_id BIGINT NOT NULL,
+    collect_group_id BIGINT NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_video_user_group (video_id, user_id, collect_group_id),
+    FOREIGN KEY (video_id) REFERENCES videos(id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (collect_group_id) REFERENCES collect_groups(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ===== 第十一章：分片上传 + 断点续传 =====
+-- 上传任务表：跟踪每次分片上传的状态，支持断点续传与秒传
+CREATE TABLE IF NOT EXISTS video_uploads (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    upload_id VARCHAR(64) NOT NULL UNIQUE COMMENT '上传唯一标识，init时生成并返回给前端',
+    user_id BIGINT NOT NULL,
+    file_md5 VARCHAR(64) NOT NULL COMMENT '文件MD5，用于秒传与校验',
+    file_name VARCHAR(255) NOT NULL,
+    file_size BIGINT NOT NULL,
+    chunk_size INT NOT NULL COMMENT '分片大小（字节）',
+    total_chunks INT NOT NULL COMMENT '总分片数',
+    title VARCHAR(200) NOT NULL,
+    description TEXT,
+    collection_id BIGINT COMMENT '上传时指定的所属合集ID（可空）',
+    status VARCHAR(20) DEFAULT 'UPLOADING' COMMENT 'UPLOADING上传中/MERGED已合并',
+    video_id BIGINT COMMENT '合并成功后指向videos.id，用于秒传',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id),
+    FOREIGN KEY (video_id) REFERENCES videos(id),
+    KEY idx_upload_user_md5 (user_id, file_md5),
+    KEY idx_upload_status (status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 关注表：follower_id 关注 followee_id，唯一约束防重复关注
+CREATE TABLE IF NOT EXISTS follows (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    follower_id BIGINT NOT NULL COMMENT '粉丝ID（关注发起方）',
+    followee_id BIGINT NOT NULL COMMENT '被关注者ID',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_follower_followee (follower_id, followee_id),
+    FOREIGN KEY (follower_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (followee_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 通知表：点赞/收藏/关注/评论等行为触发的通知，存库供离线后查看，在线时经 WebSocket 实时推送
+CREATE TABLE IF NOT EXISTS notifications (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    receiver_id BIGINT NOT NULL COMMENT '接收者ID',
+    actor_id BIGINT COMMENT '触发行为者ID（管理员操作可为空）',
+    type VARCHAR(20) NOT NULL COMMENT 'like/collect/follow/comment/video_hidden',
+    video_id BIGINT COMMENT '关联视频ID（follow/comment 之外可空）',
+    content VARCHAR(255) COMMENT '通知摘要文本',
+    is_read TINYINT DEFAULT 0 COMMENT '是否已读 0未读1已读',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (receiver_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (actor_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (video_id) REFERENCES videos(id) ON DELETE CASCADE,
+    KEY idx_notif_receiver (receiver_id, is_read),
+    KEY idx_notif_receiver_created (receiver_id, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 迁移：notifications.actor_id 允许为空（管理员操作如视频下架无触发行为者）
+SET @notif_actor_not_null = (
+    SELECT COUNT(*) FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'notifications'
+      AND COLUMN_NAME = 'actor_id' AND IS_NULLABLE = 'NO'
+);
+SET @notif_actor_ddl = IF(@notif_actor_not_null = 1,
+    'ALTER TABLE notifications MODIFY COLUMN actor_id BIGINT COMMENT ''触发行为者ID（管理员操作可为空）''',
+    'SELECT 1');
+PREPARE notif_actor_stmt FROM @notif_actor_ddl;
+EXECUTE notif_actor_stmt;
+DEALLOCATE PREPARE notif_actor_stmt;
+
+-- ===== 第十六章：视频合集（Collection）=====
+-- 合集表：UP主自建合集，每个合集归属于一个UP主，对所有人公开可浏览
+CREATE TABLE IF NOT EXISTS collections (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    user_id BIGINT NOT NULL COMMENT '合集拥有者（UP主）ID',
+    name VARCHAR(100) NOT NULL COMMENT '合集名称',
+    description TEXT COMMENT '合集描述',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 视频合集关系表：单归属（一个视频只属于一个合集）
+CREATE TABLE IF NOT EXISTS video_collections (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    video_id BIGINT NOT NULL,
+    collection_id BIGINT NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_video (video_id) COMMENT '单归属约束：一个视频只能出现在一个合集',
+    KEY idx_collection (collection_id),
+    FOREIGN KEY (video_id) REFERENCES videos(id) ON DELETE CASCADE,
+    FOREIGN KEY (collection_id) REFERENCES collections(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

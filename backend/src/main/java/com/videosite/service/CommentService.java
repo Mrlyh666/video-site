@@ -5,8 +5,10 @@ import com.videosite.dto.CommentRequest;
 import com.videosite.dto.CommentResponse;
 import com.videosite.entity.Comment;
 import com.videosite.entity.User;
+import com.videosite.entity.Video;
 import com.videosite.mapper.CommentMapper;
 import com.videosite.mapper.UserMapper;
+import com.videosite.mapper.VideoMapper;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -17,10 +19,15 @@ public class CommentService {
 
     private final CommentMapper commentMapper;
     private final UserMapper userMapper;
+    private final VideoMapper videoMapper;
+    private final NotificationService notificationService;
 
-    public CommentService(CommentMapper commentMapper, UserMapper userMapper) {
+    public CommentService(CommentMapper commentMapper, UserMapper userMapper,
+                          VideoMapper videoMapper, NotificationService notificationService) {
         this.commentMapper = commentMapper;
         this.userMapper = userMapper;
+        this.videoMapper = videoMapper;
+        this.notificationService = notificationService;
     }
 
     /**
@@ -40,6 +47,16 @@ public class CommentService {
         int rows = commentMapper.insert(comment);
         if (rows == 0) {
             throw new IllegalArgumentException("视频不存在");
+        }
+
+        // 通知视频上传者（第十三章：评论通知）
+        Video video = videoMapper.selectById(request.getVideoId());
+        if (video != null && video.getUploaderId() != null && !video.getUploaderId().equals(userId)) {
+            String summary = request.getContent() != null && request.getContent().length() > 50
+                    ? request.getContent().substring(0, 50) + "..."
+                    : request.getContent();
+            notificationService.createAndPush(video.getUploaderId(), userId, "comment",
+                    request.getVideoId(), "评论了你的视频：" + summary);
         }
 
         User commenter = userMapper.selectById(userId);

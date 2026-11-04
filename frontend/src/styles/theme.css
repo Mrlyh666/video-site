@@ -1,0 +1,83 @@
+/* YouTube 风格全局主题变量 */
+:root {
+  /* 主色调 - YouTube Red */
+  --yt-red: #FF0000;
+  --yt-red-hover: #CC0000;
+  --yt-red-light: rgba(255, 0, 0, 0.1);
+
+  /* 背景色 */
+  --yt-bg: #0f0f0f;
+  --yt-bg-elevated: #212121;
+  --yt-bg-surface: #ffffff;
+  --yt-bg-surface-hover: #f2f2f2;
+  --yt-bg-page: #f9f9f9;
+
+  /* 文字颜色 */
+  --yt-text-primary: #0f0f0f;
+  --yt-text-secondary: #606060;
+  --yt-text-on-dark: #ffffff;
+  --yt-text-on-dark-secondary: #aaaaaa;
+
+  /* 边框 */
+  --yt-border: #e5e5e5;
+  --yt-border-dark: #303030;
+
+  /* Element Plus 主题色覆盖 - YouTube Red */
+  --el-color-primary: #FF0000;
+  --el-color-primary-light-3: #FF5252;
+  --el-color-primary-light-5: #FF8080;
+  --el-color-primary-light-7: #FFAEAE;
+  --el-color-primary-light-8: #FFCCCC;
+  --el-color-primary-light-9: #FFE5E5;
+  --el-color-primary-dark-2: #CC0000;
+
+  /* 布局尺寸 */
+  --yt-header-height: 56px;
+  --yt-sidebar-width: 240px;
+  --yt-sidebar-mini-width: 72px;
+  --yt-content-max-width: 1754px;
+
+  /* 圆角 */
+  --yt-radius-sm: 8px;
+  --yt-radius-md: 12px;
+  --yt-radius-pill: 18px;
+
+  /* 字体 */
+  --yt-font: 'Roboto', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
+/* 重置和基础样式 */
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  font-family: var(--yt-font);
+  background: var(--yt-bg-page);
+  color: var(--yt-text-primary);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 滚动条样式 - YouTube 风格 */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #c1c1c1;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #a0a0a0;
+}
+
+/* 链接样式 */
+a {
+  color: inherit;
+  text-decoration: none;
+}

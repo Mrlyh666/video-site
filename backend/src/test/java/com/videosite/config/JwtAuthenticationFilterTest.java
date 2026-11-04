@@ -1,6 +1,7 @@
 package com.videosite.config;
 
 import com.videosite.common.JwtUtil;
+import com.videosite.service.BanStatusService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletRequest;
 import jakarta.servlet.ServletResponse;
@@ -8,6 +9,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -16,16 +18,18 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class JwtAuthenticationFilterTest {
 
-    private static final String SECRET = "myVideoSiteSecretKey1234567890123456789012345678901234567890";
+    private static final String SECRET = "dev_only_secret_not_for_production_use_32chars_min";
     private static final long EXPIRATION = 86400000L;
 
     private JwtUtil jwtUtil;
+    private BanStatusService banStatusService;
     private JwtAuthenticationFilter filter;
 
     @BeforeEach
     void setUp() {
         jwtUtil = new JwtUtil(SECRET, EXPIRATION);
-        filter = new JwtAuthenticationFilter(jwtUtil);
+        banStatusService = Mockito.mock(BanStatusService.class);
+        filter = new JwtAuthenticationFilter(jwtUtil, banStatusService);
     }
 
     @AfterEach
@@ -36,7 +40,8 @@ class JwtAuthenticationFilterTest {
     @Test
     @DisplayName("valid Bearer token sets SecurityContext with userId as principal")
     void test_validToken_setsSecurityContext() throws Exception {
-        String token = jwtUtil.generateToken(1L, "testuser");
+        String token = jwtUtil.generateToken(1L, "testuser", "USER");
+        Mockito.when(banStatusService.isBanned(1L)).thenReturn(false);
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader("Authorization", "Bearer " + token);
         MockHttpServletResponse response = new MockHttpServletResponse();
@@ -85,6 +90,43 @@ class JwtAuthenticationFilterTest {
 
         assertNull(SecurityContextHolder.getContext().getAuthentication(),
                 "SecurityContext should be empty for non-Bearer header");
+    }
+
+    @Test
+    @DisplayName("banned user with valid token gets 403 and no SecurityContext")
+    void test_bannedUser_gets403() throws Exception {
+        String token = jwtUtil.generateToken(1L, "baduser", "USER");
+        Mockito.when(banStatusService.isBanned(1L)).thenReturn(true);
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("Authorization", "Bearer " + token);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        filter.doFilter(request, response, mockChain());
+
+        assertEquals(403, response.getStatus(),
+                "Banned user should get 403");
+        assertNull(SecurityContextHolder.getContext().getAuthentication(),
+                "SecurityContext should not be set for banned user");
+        String body = response.getContentAsString();
+        assertTrue(body.contains("账号已被封禁"),
+                "Response body should contain ban message");
+    }
+
+    @Test
+    @DisplayName("admin token is not subject to ban check")
+    void test_adminToken_skipsBanCheck() throws Exception {
+        String token = jwtUtil.generateToken(1L, "admin", "ADMIN");
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("Authorization", "Bearer " + token);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        filter.doFilter(request, response, mockChain());
+
+        assertNotNull(SecurityContextHolder.getContext().getAuthentication(),
+                "Admin token should set SecurityContext");
+        assertEquals("ROLE_ADMIN", SecurityContextHolder.getContext().getAuthentication()
+                .getAuthorities().iterator().next().getAuthority());
+        Mockito.verify(banStatusService, Mockito.never()).isBanned(Mockito.anyLong());
     }
 
     private FilterChain mockChain() {

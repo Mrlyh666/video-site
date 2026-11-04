@@ -1,6 +1,5 @@
 package com.videosite.controller;
 
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.videosite.common.Result;
 import com.videosite.dto.ConversationResponse;
 import com.videosite.dto.MessageRequest;
@@ -8,9 +7,11 @@ import com.videosite.entity.Message;
 import com.videosite.service.MessageService;
 import jakarta.validation.Valid;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -36,14 +37,14 @@ public class MessageController {
     }
 
     @GetMapping("/{userId}")
-    public Result<Page<Message>> conversation(
+    public Result<List<Message>> conversation(
             @PathVariable Long userId,
-            @RequestParam(value = "pageNum", defaultValue = "1") int pageNum,
-            @RequestParam(value = "pageSize", defaultValue = "20") int pageSize
+            @RequestParam(value = "pageSize", defaultValue = "20") int pageSize,
+            @RequestParam(value = "beforeId", required = false) Long beforeId
     ) {
         Long currentUserId = (Long) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
-        Page<Message> page = messageService.getConversation(currentUserId, userId, pageNum, pageSize);
-        return Result.success(page);
+        List<Message> messages = messageService.getConversation(currentUserId, userId, pageSize, beforeId);
+        return Result.success(messages);
     }
 
     @GetMapping("/conversations")
@@ -58,5 +59,43 @@ public class MessageController {
         Long userId = (Long) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
         int count = messageService.getUnreadCount(userId);
         return Result.success(count);
+    }
+
+    /**
+     * 标记与某用户的对话为已读。
+     */
+    @PutMapping("/read/{userId}")
+    public Result<Void> markRead(@PathVariable Long userId) {
+        Long currentUserId = (Long) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+        messageService.markAsRead(currentUserId, userId);
+        return Result.success(null);
+    }
+
+    /**
+     * 删除一条消息（仅发送者可删除）。
+     */
+    @DeleteMapping("/{messageId}")
+    public Result<Void> deleteMessage(@PathVariable Long messageId) {
+        Long userId = (Long) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+        messageService.deleteMessage(userId, messageId);
+        return Result.success(null);
+    }
+
+    /**
+     * 清空与某用户的对话。
+     */
+    @DeleteMapping("/conversation/{userId}")
+    public Result<Void> deleteConversation(@PathVariable Long userId) {
+        Long currentUserId = (Long) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+        messageService.deleteConversation(currentUserId, userId);
+        return Result.success(null);
+    }
+
+    /**
+     * 检查用户是否在线。
+     */
+    @GetMapping("/online/{userId}")
+    public Result<Boolean> isOnline(@PathVariable Long userId) {
+        return Result.success(messageService.isUserOnline(userId));
     }
 }

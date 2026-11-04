@@ -1,0 +1,188 @@
+package com.videosite.service;
+
+import com.videosite.dto.CollectGroupResponse;
+import com.videosite.entity.CollectGroup;
+import com.videosite.entity.User;
+import com.videosite.entity.Video;
+import com.videosite.entity.VideoCollect;
+import com.videosite.mapper.CollectGroupMapper;
+import com.videosite.mapper.UserMapper;
+import com.videosite.mapper.VideoCollectMapper;
+import com.videosite.mapper.VideoMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+class CollectServiceTest {
+
+    @Mock
+    private CollectGroupMapper collectGroupMapper;
+
+    @Mock
+    private VideoCollectMapper videoCollectMapper;
+
+    @Mock
+    private VideoMapper videoMapper;
+
+    @Mock
+    private UserMapper userMapper;
+
+    @Mock
+    private NotificationService notificationService;
+
+    private CollectService collectService;
+
+    @BeforeEach
+    void setUp() {
+        collectService = new CollectService(collectGroupMapper, videoCollectMapper, videoMapper, userMapper, notificationService);
+    }
+
+    @Test
+    @DisplayName("toggleCollect creates default group and inserts on first collect")
+    void test_toggleCollect_firstCollect() {
+        when(collectGroupMapper.selectOne(any())).thenReturn(null);
+        when(collectGroupMapper.insert(any(CollectGroup.class))).thenAnswer(inv -> {
+            CollectGroup g = inv.getArgument(0);
+            g.setId(100L);
+            return 1;
+        });
+        when(videoCollectMapper.selectOne(any())).thenReturn(null);
+        when(videoCollectMapper.insert(any(VideoCollect.class))).thenReturn(1);
+        // 第十三章：收藏通知需取视频上传者
+        Video video = new Video();
+        video.setId(1L);
+        video.setUploaderId(9L);
+        when(videoMapper.selectById(1L)).thenReturn(video);
+
+        assertTrue(collectService.toggleCollect(1L, 2L, null));
+        verify(collectGroupMapper).insert(any(CollectGroup.class));
+        verify(videoCollectMapper).insert(any(VideoCollect.class));
+        verify(notificationService).createAndPush(eq(9L), eq(2L), eq("collect"), eq(1L), anyString());
+    }
+
+    @Test
+    @DisplayName("toggleCollect deletes when already collected")
+    void test_toggleCollect_removes() {
+        CollectGroup group = new CollectGroup();
+        group.setId(100L);
+        group.setUserId(2L);
+        // 指定 groupId，校验归属通过
+        when(collectGroupMapper.selectById(100L)).thenReturn(group);
+        VideoCollect existing = new VideoCollect();
+        existing.setId(1L);
+        when(videoCollectMapper.selectOne(any())).thenReturn(existing);
+        when(videoCollectMapper.delete(any())).thenReturn(1);
+
+        assertFalse(collectService.toggleCollect(1L, 2L, 100L));
+        verify(videoCollectMapper).delete(any());
+        verify(videoCollectMapper, never()).insert(any(VideoCollect.class));
+        // 第十三章：取消收藏不发通知
+        verify(notificationService, never()).createAndPush(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("toggleCollect rejects non-owner group")
+    void test_toggleCollect_nonOwner() {
+        CollectGroup group = new CollectGroup();
+        group.setId(100L);
+        group.setUserId(99L); // 不属于当前用户
+        when(collectGroupMapper.selectById(100L)).thenReturn(group);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> collectService.toggleCollect(1L, 2L, 100L));
+    }
+
+    @Test
+    @DisplayName("listGroups returns groups with video counts")
+    void test_listGroups() {
+        CollectGroup g1 = new CollectGroup();
+        g1.setId(1L);
+        g1.setUserId(2L);
+        g1.setName("默认");
+        CollectGroup g2 = new CollectGroup();
+        g2.setId(2L);
+        g2.setUserId(2L);
+        g2.setName("学习");
+        when(collectGroupMapper.selectList(any())).thenReturn(List.of(g1, g2));
+
+        VideoCollect c1 = new VideoCollect();
+        c1.setCollectGroupId(1L);
+        VideoCollect c2 = new VideoCollect();
+        c2.setCollectGroupId(1L);
+        VideoCollect c3 = new VideoCollect();
+        c3.setCollectGroupId(2L);
+        when(videoCollectMapper.selectList(any())).thenReturn(List.of(c1, c2, c3));
+
+        List<CollectGroupResponse> result = collectService.listGroups(2L);
+
+        assertEquals(2, result.size());
+        assertEquals(2, result.get(0).getVideoCount()); // g1 有 2 个
+        assertEquals(1, result.get(1).getVideoCount()); // g2 有 1 个
+    }
+
+    @Test
+    @DisplayName("createGroup creates group with name")
+    void test_createGroup() {
+        when(collectGroupMapper.insert(any(CollectGroup.class))).thenAnswer(inv -> {
+            CollectGroup g = inv.getArgument(0);
+            g.setId(50L);
+            return 1;
+        });
+
+        CollectGroupResponse resp = collectService.createGroup(2L, "新夹");
+
+        assertEquals(50L, resp.getId());
+        assertEquals("新夹", resp.getName());
+        assertEquals(0, resp.getVideoCount());
+    }
+
+    @Test
+    @DisplayName("createGroup rejects empty name")
+    void test_createGroup_emptyName() {
+        assertThrows(IllegalArgumentException.class,
+                () -> collectService.createGroup(2L, "  "));
+    }
+
+    @Test
+    @DisplayName("deleteGroup rejects non-owner group")
+    void test_deleteGroup_nonOwner() {
+        CollectGroup group = new CollectGroup();
+        group.setId(100L);
+        group.setUserId(99L);
+        when(collectGroupMapper.selectById(100L)).thenReturn(group);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> collectService.deleteGroup(2L, 100L));
+        verify(collectGroupMapper, never()).deleteById(any(CollectGroup.class));
+    }
+
+    @Test
+    @DisplayName("deleteGroup deletes owned group")
+    void test_deleteGroup() {
+        CollectGroup group = new CollectGroup();
+        group.setId(100L);
+        group.setUserId(2L);
+        when(collectGroupMapper.selectById(100L)).thenReturn(group);
+        when(collectGroupMapper.deleteById(100L)).thenReturn(1);
+
+        assertDoesNotThrow(() -> collectService.deleteGroup(2L, 100L));
+        verify(collectGroupMapper).deleteById(100L);
+    }
+
+    @Test
+    @DisplayName("isCollected returns true when collect exists")
+    void test_isCollected() {
+        when(videoCollectMapper.selectCount(any())).thenReturn(1L);
+        assertTrue(collectService.isCollected(1L, 2L));
+    }
+}

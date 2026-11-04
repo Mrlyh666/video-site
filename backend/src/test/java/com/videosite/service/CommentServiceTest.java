@@ -4,8 +4,10 @@ import com.videosite.dto.CommentRequest;
 import com.videosite.dto.CommentResponse;
 import com.videosite.entity.Comment;
 import com.videosite.entity.User;
+import com.videosite.entity.Video;
 import com.videosite.mapper.CommentMapper;
 import com.videosite.mapper.UserMapper;
+import com.videosite.mapper.VideoMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -28,11 +30,17 @@ class CommentServiceTest {
     @Mock
     private UserMapper userMapper;
 
+    @Mock
+    private VideoMapper videoMapper;
+
+    @Mock
+    private NotificationService notificationService;
+
     private CommentService commentService;
 
     @BeforeEach
     void setUp() {
-        commentService = new CommentService(commentMapper, userMapper);
+        commentService = new CommentService(commentMapper, userMapper, videoMapper, notificationService);
     }
 
     @Test
@@ -63,6 +71,60 @@ class CommentServiceTest {
         assertEquals("alice", response.getUsername());
         assertEquals("/avatars/a.png", response.getAvatar());
         assertEquals("Great video!", response.getContent());
+    }
+
+    @Test
+    @DisplayName("addComment notifies video owner")
+    void test_addComment_notifiesUploader() {
+        CommentRequest request = new CommentRequest();
+        request.setVideoId(1L);
+        request.setContent("Nice!");
+
+        when(commentMapper.insert(any(Comment.class))).thenAnswer(invocation -> {
+            Comment c = invocation.getArgument(0);
+            c.setId(1L);
+            return 1;
+        });
+        User commenter = new User();
+        commenter.setId(1L);
+        commenter.setUsername("alice");
+        when(userMapper.selectById(1L)).thenReturn(commenter);
+        // 视频上传者是用户9，与评论者不同
+        Video video = new Video();
+        video.setId(1L);
+        video.setUploaderId(9L);
+        when(videoMapper.selectById(1L)).thenReturn(video);
+
+        commentService.addComment(request, 1L);
+
+        verify(notificationService).createAndPush(eq(9L), eq(1L), eq("comment"), eq(1L), anyString());
+    }
+
+    @Test
+    @DisplayName("addComment does not notify when commenting own video")
+    void test_addComment_noNotifyOnOwnVideo() {
+        CommentRequest request = new CommentRequest();
+        request.setVideoId(1L);
+        request.setContent("My own video");
+
+        when(commentMapper.insert(any(Comment.class))).thenAnswer(invocation -> {
+            Comment c = invocation.getArgument(0);
+            c.setId(1L);
+            return 1;
+        });
+        User commenter = new User();
+        commenter.setId(1L);
+        commenter.setUsername("alice");
+        when(userMapper.selectById(1L)).thenReturn(commenter);
+        // 评论者即上传者，不通知自己
+        Video video = new Video();
+        video.setId(1L);
+        video.setUploaderId(1L);
+        when(videoMapper.selectById(1L)).thenReturn(video);
+
+        commentService.addComment(request, 1L);
+
+        verify(notificationService, never()).createAndPush(any(), any(), any(), any(), any());
     }
 
     @Test

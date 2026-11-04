@@ -1,11 +1,12 @@
 package com.videosite.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.videosite.dto.ConversationResponse;
 import com.videosite.dto.MessageRequest;
 import com.videosite.entity.Message;
 import com.videosite.entity.User;
+import com.videosite.handler.WsHandler;
 import com.videosite.mapper.MessageMapper;
 import com.videosite.mapper.UserMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -33,11 +34,14 @@ class MessageServiceTest {
     @Mock
     private UserMapper userMapper;
 
+    @Mock
+    private WsHandler wsHandler;
+
     private MessageService messageService;
 
     @BeforeEach
     void setUp() {
-        messageService = new MessageService(messageMapper, userMapper);
+        messageService = new MessageService(messageMapper, userMapper, wsHandler);
     }
 
     // ===== sendMessage tests =====
@@ -67,6 +71,8 @@ class MessageServiceTest {
         assertEquals(2L, result.getReceiverId());
         assertEquals("Hello!", result.getContent());
         assertEquals(0, result.getIsRead());
+        // 第十三章：实时推送给接收者
+        verify(wsHandler).pushToUser(eq(2L), eq(result));
     }
 
     @Test
@@ -98,9 +104,8 @@ class MessageServiceTest {
     // ===== getConversation tests =====
 
     @Test
-    @DisplayName("getConversation returns bidirectional messages in chronological order")
+    @DisplayName("getConversation returns latest messages in chronological order")
     void test_getConversation_returnsMessages() {
-        // Simulate selectPage returning a page with messages
         Message msg1 = new Message();
         msg1.setId(1L);
         msg1.setSenderId(1L);
@@ -117,17 +122,116 @@ class MessageServiceTest {
         msg2.setIsRead(0);
         msg2.setCreatedAt(LocalDateTime.now());
 
-        doAnswer(invocation -> {
-            Page<Message> page = invocation.getArgument(0);
-            page.setRecords(List.of(msg1, msg2));
-            page.setTotal(2L);
-            return page;
-        }).when(messageMapper).selectPage(any(Page.class), any(LambdaQueryWrapper.class));
+        when(messageMapper.selectList(any(LambdaQueryWrapper.class)))
+                .thenReturn(new ArrayList<>(List.of(msg2, msg1))); // backend returns DESC
 
-        Page<Message> result = messageService.getConversation(1L, 2L, 1, 20);
+        List<Message> result = messageService.getConversation(1L, 2L, 20, null);
 
-        assertEquals(2, result.getRecords().size());
-        assertEquals(2L, result.getTotal());
+        assertEquals(2, result.size());
+        // Reversed to chronological order
+        assertEquals("Hi", result.get(0).getContent());
+        assertEquals("Hello", result.get(1).getContent());
+    }
+
+    @Test
+    @DisplayName("getConversation with beforeId returns older messages")
+    void test_getConversation_withBeforeId() {
+        Message msg1 = new Message();
+        msg1.setId(1L);
+        msg1.setSenderId(1L);
+        msg1.setReceiverId(2L);
+        msg1.setContent("Old message");
+        msg1.setIsRead(1);
+        msg1.setCreatedAt(LocalDateTime.now().minusDays(1));
+
+        when(messageMapper.selectList(any(LambdaQueryWrapper.class)))
+                .thenReturn(new ArrayList<>(List.of(msg1)));
+
+        List<Message> result = messageService.getConversation(1L, 2L, 20, 100L);
+
+        assertEquals(1, result.size());
+        assertEquals("Old message", result.get(0).getContent());
+    }
+
+    // ===== markAsRead tests =====
+
+    @Test
+    @DisplayName("markAsRead updates isRead to 1 for messages from other user")
+    void test_markAsRead_updatesMessages() {
+        messageService.markAsRead(1L, 2L);
+
+        verify(messageMapper).update(eq(null), any(UpdateWrapper.class));
+    }
+
+    // ===== deleteMessage tests =====
+
+    @Test
+    @DisplayName("deleteMessage deletes message when user is the sender")
+    void test_deleteMessage_validSender() {
+        Message message = new Message();
+        message.setId(1L);
+        message.setSenderId(1L);
+        message.setReceiverId(2L);
+        message.setContent("Hello");
+
+        when(messageMapper.selectById(1L)).thenReturn(message);
+
+        messageService.deleteMessage(1L, 1L);
+
+        verify(messageMapper).deleteById(1L);
+    }
+
+    @Test
+    @DisplayName("deleteMessage rejects when user is not the sender")
+    void test_deleteMessage_notSender() {
+        Message message = new Message();
+        message.setId(1L);
+        message.setSenderId(2L);
+        message.setReceiverId(1L);
+
+        when(messageMapper.selectById(1L)).thenReturn(message);
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> messageService.deleteMessage(1L, 1L));
+        assertEquals("只能删除自己发送的消息", exception.getMessage());
+    }
+
+    @Test
+    @DisplayName("deleteMessage rejects when message does not exist")
+    void test_deleteMessage_notFound() {
+        when(messageMapper.selectById(99L)).thenReturn(null);
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> messageService.deleteMessage(1L, 99L));
+        assertEquals("消息不存在", exception.getMessage());
+    }
+
+    // ===== deleteConversation tests =====
+
+    @Test
+    @DisplayName("deleteConversation removes all messages between two users")
+    void test_deleteConversation_deletesMessages() {
+        messageService.deleteConversation(1L, 2L);
+
+        verify(messageMapper).delete(any(LambdaQueryWrapper.class));
+    }
+
+    // ===== isUserOnline tests =====
+
+    @Test
+    @DisplayName("isUserOnline returns true when user is online")
+    void test_isUserOnline_online() {
+        when(wsHandler.isOnline(1L)).thenReturn(true);
+
+        assertTrue(messageService.isUserOnline(1L));
+    }
+
+    @Test
+    @DisplayName("isUserOnline returns false when user is offline")
+    void test_isUserOnline_offline() {
+        when(wsHandler.isOnline(1L)).thenReturn(false);
+
+        assertFalse(messageService.isUserOnline(1L));
     }
 
     // ===== getUnreadCount tests =====
@@ -180,6 +284,8 @@ class MessageServiceTest {
 
         when(userMapper.selectById(2L)).thenReturn(user2);
         when(userMapper.selectById(3L)).thenReturn(user3);
+        when(wsHandler.isOnline(2L)).thenReturn(false);
+        when(wsHandler.isOnline(3L)).thenReturn(true);
 
         List<ConversationResponse> result = messageService.getConversationList(1L);
 
@@ -191,6 +297,7 @@ class MessageServiceTest {
         assertEquals("user3", conv3.getOtherUserName());
         assertEquals("Hello from user 3", conv3.getLastMessageContent());
         assertEquals(1, conv3.getUnreadCount());
+        assertTrue(conv3.getOnline());
 
         // Second conversation with user 2
         ConversationResponse conv2 = result.get(1);
@@ -198,6 +305,7 @@ class MessageServiceTest {
         assertEquals("user2", conv2.getOtherUserName());
         assertEquals("Hi user 2", conv2.getLastMessageContent());
         assertEquals(0, conv2.getUnreadCount());
+        assertFalse(conv2.getOnline());
     }
 
     @Test

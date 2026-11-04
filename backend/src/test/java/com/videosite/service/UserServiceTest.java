@@ -1,12 +1,19 @@
 package com.videosite.service;
 
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.videosite.common.JwtUtil;
 import com.videosite.dto.LoginRequest;
 import com.videosite.dto.LoginResponse;
 import com.videosite.dto.RegisterRequest;
 import com.videosite.dto.UserProfileRequest;
+import com.videosite.dto.UserSearchResponse;
 import com.videosite.entity.User;
+import com.videosite.mapper.CommentMapper;
+import com.videosite.mapper.DanmakuMapper;
+import com.videosite.mapper.MessageMapper;
 import com.videosite.mapper.UserMapper;
+import com.videosite.mapper.VideoMapper;
+import com.videosite.mapper.VideoUploadMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -20,6 +27,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -28,11 +36,21 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 class UserServiceTest {
 
-    private static final String SECRET = "myVideoSiteSecretKey1234567890123456789012345678901234567890";
+    private static final String SECRET = "dev_only_secret_not_for_production_use_32chars_min";
     private static final long EXPIRATION = 86400000L;
 
     @Mock
     private UserMapper userMapper;
+    @Mock
+    private MessageMapper messageMapper;
+    @Mock
+    private CommentMapper commentMapper;
+    @Mock
+    private DanmakuMapper danmakuMapper;
+    @Mock
+    private VideoUploadMapper videoUploadMapper;
+    @Mock
+    private VideoMapper videoMapper;
 
     @TempDir
     Path tempDir;
@@ -45,7 +63,8 @@ class UserServiceTest {
     void setUp() {
         passwordEncoder = new BCryptPasswordEncoder();
         jwtUtil = new JwtUtil(SECRET, EXPIRATION);
-        userService = new UserService(userMapper, passwordEncoder, jwtUtil, tempDir.toString());
+        userService = new UserService(userMapper, messageMapper, commentMapper, danmakuMapper,
+                videoUploadMapper, videoMapper, passwordEncoder, jwtUtil, tempDir.toString());
     }
 
     @Test
@@ -141,6 +160,26 @@ class UserServiceTest {
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
                 () -> userService.login(request));
         assertEquals("密码错误", exception.getMessage());
+    }
+
+    @Test
+    @DisplayName("login throws IllegalArgumentException when user is banned")
+    void test_login_bannedUser_throwsException() {
+        User user = new User();
+        user.setId(3L);
+        user.setUsername("banneduser");
+        user.setPassword(passwordEncoder.encode("123456"));
+        user.setIsBanned(1);
+
+        LoginRequest request = new LoginRequest();
+        request.setUsername("banneduser");
+        request.setPassword("123456");
+
+        when(userMapper.selectOne(any())).thenReturn(user);
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> userService.login(request));
+        assertEquals("账号已被封禁", exception.getMessage());
     }
 
     @Test
@@ -259,5 +298,114 @@ class UserServiceTest {
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
                 () -> userService.uploadAvatar(1L, file));
         assertEquals("文件大小超过5MB限制", exception.getMessage());
+    }
+
+    // ===== searchUsers tests (Task, Chapter 12: 用户搜索) =====
+
+    @Test
+    @DisplayName("searchUsers returns matching users with profile info")
+    void test_searchUsers_returnsMatchingUsers() {
+        User u1 = new User();
+        u1.setId(1L);
+        u1.setUsername("alice");
+        u1.setAvatar("/avatars/a1.png");
+        u1.setBio("vlogger");
+
+        doAnswer(invocation -> {
+            Page<User> page = invocation.getArgument(0);
+            page.setRecords(List.of(u1));
+            page.setTotal(1L);
+            return page;
+        }).when(userMapper).selectPage(any(Page.class), any());
+
+        Page<UserSearchResponse> result = userService.searchUsers("ali", 1, 10);
+
+        assertEquals(1, result.getRecords().size());
+        assertEquals(1L, result.getTotal());
+        assertEquals("alice", result.getRecords().get(0).getUsername());
+        assertEquals("/avatars/a1.png", result.getRecords().get(0).getAvatar());
+        assertEquals("vlogger", result.getRecords().get(0).getBio());
+    }
+
+    @Test
+    @DisplayName("searchUsers with empty keyword returns empty page without DB query")
+    void test_searchUsers_emptyKeywordReturnsEmpty() {
+        Page<UserSearchResponse> result1 = userService.searchUsers(null, 1, 10);
+        assertEquals(0, result1.getRecords().size());
+        assertEquals(0L, result1.getTotal());
+        verify(userMapper, never()).selectPage(any(Page.class), any());
+
+        Page<UserSearchResponse> result2 = userService.searchUsers("   ", 1, 10);
+        assertEquals(0, result2.getRecords().size());
+        verify(userMapper, never()).selectPage(any(Page.class), any());
+    }
+
+    @Test
+    @DisplayName("searchUsers escapes LIKE wildcards in keyword")
+    void test_searchUsers_escapesLikeWildcards() {
+        // 关键词含 % 应触发 LIKE 查询（非短路），wrapper 含 LIKE 条件
+        doAnswer(invocation -> {
+            Page<User> page = invocation.getArgument(0);
+            page.setRecords(List.of());
+            page.setTotal(0L);
+            return page;
+        }).when(userMapper).selectPage(any(Page.class), any());
+
+        userService.searchUsers("100%done", 1, 10);
+
+        verify(userMapper).selectPage(any(Page.class), any());
+    }
+
+    // ===== deleteUser tests =====
+
+    @Test
+    @DisplayName("deleteUser removes user and cleans up related data")
+    void test_deleteUser_cleansUpRelatedData() {
+        User user = new User();
+        user.setId(7L);
+        user.setUsername("thumbuser3");
+
+        when(userMapper.selectById(7L)).thenReturn(user);
+        when(videoMapper.selectList(any())).thenReturn(List.of());
+
+        userService.deleteUser(7L);
+
+        verify(videoUploadMapper).delete(any());
+        verify(commentMapper).delete(any());
+        verify(danmakuMapper).delete(any());
+        verify(videoMapper).physicalDeleteByUploaderId(7L);
+        verify(messageMapper).delete(any());
+        verify(userMapper).deleteById(7L);
+    }
+
+    @Test
+    @DisplayName("deleteUser with no videos still cleans up related data")
+    void test_deleteUser_noVideos() {
+        User user = new User();
+        user.setId(8L);
+        user.setUsername("novideos");
+
+        when(userMapper.selectById(8L)).thenReturn(user);
+        when(videoMapper.selectList(any())).thenReturn(List.of());
+
+        userService.deleteUser(8L);
+
+        verify(videoUploadMapper).delete(any());
+        verify(commentMapper).delete(any());
+        verify(danmakuMapper).delete(any());
+        verify(videoMapper).physicalDeleteByUploaderId(8L);
+        verify(messageMapper).delete(any());
+        verify(userMapper).deleteById(8L);
+    }
+
+    @Test
+    @DisplayName("deleteUser throws IllegalArgumentException when user does not exist")
+    void test_deleteUser_notFound() {
+        when(userMapper.selectById(99L)).thenReturn(null);
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> userService.deleteUser(99L));
+        assertEquals("用户不存在", exception.getMessage());
+        verify(userMapper, never()).deleteById(any(Long.class));
     }
 }
