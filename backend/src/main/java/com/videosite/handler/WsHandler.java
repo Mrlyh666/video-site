@@ -58,6 +58,16 @@ public class WsHandler extends TextWebSocketHandler {
         private Object data;
     }
 
+    /**
+     * 在线状态通知消息体。
+     */
+    @Data
+    @AllArgsConstructor
+    public static class PresenceMessage {
+        private Long userId;
+        private boolean online;
+    }
+
     @Override
     public void afterConnectionEstablished(WebSocketSession session) {
         Map<String, Object> attrs = session.getAttributes();
@@ -80,6 +90,9 @@ public class WsHandler extends TextWebSocketHandler {
             videoRooms.computeIfAbsent(videoId, k -> ConcurrentHashMap.newKeySet()).add(userId);
         }
         log.debug("WebSocket 建立连接: userId={}, videoId={}, sessionId={}", userId, videoId, session.getId());
+
+        // 广播在线状态：通知所有在线用户该用户已上线
+        broadcastPresence(userId, true);
     }
 
     @Override
@@ -92,6 +105,9 @@ public class WsHandler extends TextWebSocketHandler {
         // 从所有房间移除
         videoRooms.values().forEach(members -> members.remove(userId));
         log.debug("WebSocket 关闭连接: userId={}, sessionId={}", userId, session.getId());
+
+        // 广播在线状态：通知所有在线用户该用户已离线
+        broadcastPresence(userId, false);
     }
 
     @Override
@@ -177,6 +193,21 @@ public class WsHandler extends TextWebSocketHandler {
     public boolean isOnline(Long userId) {
         WebSocketSession session = userIdToSession.get(userId);
         return session != null && session.isOpen();
+    }
+
+    /**
+     * 广播在线状态变化给所有在线用户。
+     *
+     * @param userId 状态变化的用户 ID
+     * @param online 是否上线
+     */
+    public void broadcastPresence(Long userId, boolean online) {
+        String json = toJson(new WsMessage("presence", new PresenceMessage(userId, online)));
+        for (Long onlineUserId : userIdToSession.keySet()) {
+            if (onlineUserId.equals(userId)) continue;
+            WebSocketSession target = userIdToSession.get(onlineUserId);
+            sendQuietly(target, json);
+        }
     }
 
     private String toJson(Object obj) {

@@ -47,6 +47,8 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/avatars/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/comments/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/danmaku/**").permitAll()
+                // WebSocket 端点：握手通过 query 参数传 userId，已在 WsHandshakeInterceptor 中校验
+                .requestMatchers("/ws/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/follows/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/collects/users/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/collects/group/**").permitAll()

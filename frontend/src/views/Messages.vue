@@ -158,6 +158,7 @@ const messageList = ref(null)
 const otherUserOnline = ref(false)
 
 let offChatMessage = null
+let offPresenceChange = null
 
 const currentConversation = computed(() => {
   return conversations.value.find(c => c.otherUserId === selectedUserId.value)
@@ -392,23 +393,33 @@ onMounted(async () => {
   } else if (conversations.value.length > 0) {
     openConversation(conversations.value[0].otherUserId)
   }
-  offChatMessage = wsStore.onChatMessage(async (incoming) => {
-    await fetchConversations()
+  offChatMessage = wsStore.onChatMessage((incoming) => {
+    // 直接追加新消息，避免全量重新拉取导致闪烁
     if (selectedUserId.value && incoming.senderId === selectedUserId.value) {
-      try {
-        const res = await request.get(`/messages/${selectedUserId.value}`)
-        messages.value = res.data || []
-        await nextTick()
-        scrollToBottom()
-      } catch (e) {
-        // ignore
-      }
+      messages.value.push(incoming)
+      messages.value.sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt))
+      // 滚动到底部
+      nextTick(() => scrollToBottom())
+    }
+    fetchConversations()
+  })
+
+  offPresenceChange = wsStore.onPresenceChange((userId, online) => {
+    // 更新对话列表中该用户的在线状态
+    const conv = conversations.value.find(c => c.otherUserId === userId)
+    if (conv) {
+      conv.online = online
+    }
+    // 更新当前聊天窗口的在线状态
+    if (selectedUserId.value && userId === selectedUserId.value) {
+      otherUserOnline.value = online
     }
   })
 })
 
 onUnmounted(() => {
   if (offChatMessage) offChatMessage()
+  if (offPresenceChange) offPresenceChange()
 })
 </script>
 

@@ -28,13 +28,25 @@ export const useWsStore = defineStore('ws', () => {
   // 私信监听器：Messages 页面注册回调以实时刷新对话
   const chatListeners = new Set()
 
+  // 在线状态监听器：页面注册回调以实时更新在线状态
+  const presenceListeners = new Set()
+
   function onChatMessage(callback) {
     chatListeners.add(callback)
     return () => chatListeners.delete(callback)
   }
 
+  function onPresenceChange(callback) {
+    presenceListeners.add(callback)
+    return () => presenceListeners.delete(callback)
+  }
+
   function notifyChat(message) {
     chatListeners.forEach(fn => fn(message))
+  }
+
+  function notifyPresence(userId, online) {
+    presenceListeners.forEach(fn => fn(userId, online))
   }
 
   function notifyText(n) {
@@ -65,6 +77,9 @@ export const useWsStore = defineStore('ws', () => {
           // 消息通知：更新未读数 + 弹 toast
           unreadCount.value++
           ElMessage({ message: notifyText(msg.data), type: 'info', duration: 3000 })
+        } else if (msg.type === 'presence' && msg.data) {
+          // 在线状态变化：通知监听者
+          notifyPresence(msg.data.userId, msg.data.online)
         }
       } catch (e) {
         // 忽略解析错误
@@ -103,6 +118,7 @@ export const useWsStore = defineStore('ws', () => {
     }
     reconnectAttempts = 0
     chatListeners.clear()
+    presenceListeners.clear()
     if (ws) {
       ws.onclose = null
       ws.close()
@@ -129,6 +145,7 @@ export const useWsStore = defineStore('ws', () => {
     connect,
     disconnect,
     onChatMessage,
+    onPresenceChange,
     refreshUnread
   }
 })
