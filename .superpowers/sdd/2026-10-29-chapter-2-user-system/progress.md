@@ -11,3 +11,7 @@
 ## Rulings
 
 - Ruling: Continue on master branch instead of worktree — Chapter 1 ran on master, dev servers (frontend:3000, backend:8080) running from main directory, user wants continuous execution with visible progress for learning project. Cost if wrong: no isolated branch for PR workflow; low for single-developer learning project.
+
+## Later ruling (supersedes the above for future chapters only)
+
+- Ruling: From ch23 onward, switch to per-chapter `git worktree` workflow. `master` is kept as a clean baseline (working tree always clean); each new chapter branches out an independent worktree + branch `chapter-<N>-<topic>` from master. A worktree that goes wrong can be deleted entirely without affecting master. Tooling: `scripts/new-chapter-worktree.sh`; workflow doc: `dev-notes/worktree-workflow.md`. Existing chapters (ch01–ch22) stay on master unchanged. This supersedes the "continue on master" ruling above for all subsequent chapters; the historical decision stands as-is for chapters 1–22.
