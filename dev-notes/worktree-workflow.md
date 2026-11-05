@@ -37,11 +37,27 @@ cd worktrees/chapter-3-search
 
 ### 3. 该章完成，合并回 master
 
+**推荐：squash merge**（保留 master 历史整洁，每章一个 commit）
+
 ```bash
 cd <主仓库路径>
 git checkout master
-git merge chapter-3-search        # 或 git merge --squash chapter-3-search
-git worktree remove worktrees/chapter-3-search   # 清理 worktree
+git merge --squash chapter-3-search
+git commit -m "feat: ch3 搜索功能（合并自 chapter-3-search）"
+git worktree remove worktrees/chapter-3-search
+git branch -d chapter-3-search
+git push atomgit master
+```
+
+**备选：普通 merge**（保留完整开发历史）
+
+```bash
+cd <主仓库路径>
+git checkout master
+git merge chapter-3-search
+git worktree remove worktrees/chapter-3-search
+git branch -d chapter-3-search
+git push atomgit master
 ```
 
 ### 4. 改砸了想重来
