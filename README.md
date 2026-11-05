@@ -1,8 +1,8 @@
 # VideoSite — B站/YouTube 风格视频分享网站
 
-基于 Vue 3 + Spring Boot + MyBatis-Plus + MySQL 的视频分享平台，支持视频上传、弹幕、评论、收藏、关注、私信、通知、搜索、合集、管理后台等功能。
+基于 Vue 3 + Spring Boot + MyBatis-Plus + MySQL 的视频分享平台，支持视频上传、弹幕、评论、收藏、关注、私信、通知、搜索、合集、管理后台等功能。仿 B站/YouTube 交互体验，支持 Docker 一键部署。
 
-## 功能特性
+## ✨ 功能特性
 
 ### 用户端
 - **视频上传** — 支持分片上传 + 断点续传，自动生成缩略图，记录视频时长
