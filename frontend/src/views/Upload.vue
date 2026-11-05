@@ -18,7 +18,7 @@
           >
             <el-button type="primary" :icon="UploadIcon" :disabled="uploading">选择视频文件</el-button>
             <template #tip>
-              <div class="el-upload__tip">支持批量上传 MP4, AVI, MOV, MKV, WebM，单个最大 2GB。支持分片上传与断点续传，意外中断后重新点击上传可续传。</div>
+              <div class="el-upload__tip">支持批量上传 MP4, AVI, MOV, MKV, WebM，单个最大 10GB。支持分片上传与断点续传，意外中断后重新点击上传可续传。</div>
             </template>
           </el-upload>
         </el-form-item>

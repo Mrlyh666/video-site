@@ -43,8 +43,8 @@ import java.util.stream.Stream;
 @Service
 public class ChunkedUploadService {
 
-    /** 最大文件大小：2GB */
-    private static final long MAX_FILE_SIZE = 2L * 1024 * 1024 * 1024;
+    /** 最大文件大小：10GB */
+    private static final long MAX_FILE_SIZE = 10L * 1024 * 1024 * 1024;
     /** 最小分片大小：1MB */
     private static final int MIN_CHUNK_SIZE = 1024 * 1024;
     /** 最大分片大小：50MB */
@@ -76,7 +76,7 @@ public class ChunkedUploadService {
         }
         // 2. 校验文件大小
         if (request.getFileSize() > MAX_FILE_SIZE) {
-            throw new IllegalArgumentException("文件大小超过2GB限制");
+            throw new IllegalArgumentException("文件大小超过10GB限制");
         }
         // 3. 校验扩展名
         validateExtension(request.getFileName());

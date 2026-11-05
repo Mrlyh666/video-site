@@ -150,9 +150,9 @@ class ChunkedUploadServiceTest {
     }
 
     @Test
-    @DisplayName("init 校验：文件大小超 2GB")
+    @DisplayName("init 校验：文件大小超 10GB")
     void test_init_validatesFileSize() {
-        UploadInitRequest req = buildRequest("abc123", "test.mp4", 3L * 1024 * 1024 * 1024, 2 * 1024 * 1024, 5);
+        UploadInitRequest req = buildRequest("abc123", "test.mp4", 11L * 1024 * 1024 * 1024, 2 * 1024 * 1024, 5);
         assertThrows(IllegalArgumentException.class, () -> service.init(req, 100L));
     }
 
