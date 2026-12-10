@@ -56,7 +56,7 @@ npm install
 npm run dev
 ```
 
-前端开发服务器默认运行在 `http://localhost:5173`。
+前端开发服务器默认运行在 `http://localhost:3000`。
 
 ### 环境变量说明
 
@@ -68,6 +68,7 @@ npm run dev
 | `MYSQL_USERNAME` | MySQL 用户名 | `root` |
 | `MYSQL_PASSWORD` | MySQL 密码 | 无（必须设置） |
 | `JWT_SECRET` | JWT 签名密钥（至少32字符） | 开发环境默认值 |
+| `VIDEO_DATA_DIR` | 媒体数据目录（挂载到容器 `/data`，放视频/缩略图/头像/分片） | `/srv/wd/data` |
 
 > ⚠️ **隐私提醒**：仓库中的配置文件已将敏感信息替换为占位符或环境变量引用。部署前请在 `deploy/.env` 或环境变量中设置实际值。
 
