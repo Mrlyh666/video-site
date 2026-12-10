@@ -76,3 +76,13 @@ git -C <主仓库路径> worktree prune
 
 - 脚本需在 **Git Bash** 中运行（Windows 自带 Git 即可，`git worktree` 是 git 自带子命令，无需额外安装）。
 - 若主仓库有未提交改动，脚本会拒绝创建，避免把脏状态带进新章节基线。
+- **上传目录要显式指向主仓库**：`backend/uploads/` 被 git 忽略，新建的 worktree 里是空目录；在那里面启动的后端会找不到头像、封面、视频（全部 404）。启动时用环境变量指回主仓库：
+
+  ```powershell
+  cd <worktree>\backend
+  $env:MYSQL_PASSWORD='1234'
+  $env:VIDEO_UPLOADPATH='<主仓库>\backend\uploads\videos\'
+  $env:VIDEO_CHUNKPATH='<主仓库>\backend\uploads\chunks\'
+  $env:AVATAR_UPLOADPATH='<主仓库>\backend\uploads\avatars\'
+  mvn spring-boot:run -gs settings.xml
+  ```

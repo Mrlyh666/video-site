@@ -30,6 +30,16 @@ export const useUserStore = defineStore('user', {
       await request.post('/auth/register', data)
     },
 
+    // 上传/修改头像后同步全局状态与本地缓存，头部和侧边栏才能立刻跟着变
+    updateAvatar(avatar) {
+      this.avatar = avatar || ''
+      if (this.avatar) {
+        localStorage.setItem('avatar', this.avatar)
+      } else {
+        localStorage.removeItem('avatar')
+      }
+    },
+
     logout() {
       this.token = ''
       this.userId = null

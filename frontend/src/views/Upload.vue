@@ -106,7 +106,7 @@
 
       <!-- 上传汇总 -->
       <div v-if="allDone" class="upload-summary">
-        <p v-if="errorCount === 0">✓ 全部上传成功（{{ successCount }} 个视频）</p>
+        <p v-if="errorCount === 0">✓ 已提交审核（{{ successCount }} 个视频），管理员通过后其他人才能看到</p>
         <p v-else>成功 {{ successCount }} 个，失败 {{ errorCount }} 个</p>
         <el-button type="primary" @click="router.push('/')">返回首页</el-button>
       </div>
@@ -417,7 +417,7 @@ async function handleUpload() {
 
   // 完成汇总
   if (errorCount.value === 0) {
-    ElMessage.success(`全部 ${successCount.value} 个视频上传成功`)
+    ElMessage.success(`全部 ${successCount.value} 个视频已提交审核，通过后才会公开`)
   } else {
     ElMessage.warning(`成功 ${successCount.value} 个，失败 ${errorCount.value} 个`)
   }

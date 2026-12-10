@@ -56,7 +56,7 @@ public class UserController {
             @RequestParam(defaultValue = "1") int pageNum,
             @RequestParam(defaultValue = "20") int pageSize) {
         if (keyword.trim().length() > 100) {
-            return Result.error("搜索关键词过长，最多100字符");
+            return Result.error(400, "搜索关键词过长，最多100字符");
         }
         return Result.success(userService.searchUsers(keyword, pageNum, pageSize));
     }
@@ -66,7 +66,11 @@ public class UserController {
             @PathVariable Long id,
             @RequestParam(defaultValue = "1") int pageNum,
             @RequestParam(defaultValue = "20") int pageSize) {
-        return Result.success(videoService.getVideosByUploaderId(id, pageNum, pageSize));
+        // 传当前登录者：作者看自己的主页时能一并看到待审核/已驳回/已下架的视频
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        Long viewerId = (authentication != null && authentication.getPrincipal() instanceof Long userId)
+                ? userId : null;
+        return Result.success(videoService.getVideosByUploaderId(id, viewerId, pageNum, pageSize));
     }
 
     @PutMapping("/profile")

@@ -17,4 +17,7 @@ public class VideoListResponse {
     private Integer likes;
     private Integer duration;
     private LocalDateTime createdAt;
+    // 审核/下架状态：仅作者查看自己主页时会出现非 APPROVED/已下架的值
+    private String reviewStatus;
+    private Integer isHidden;
 }

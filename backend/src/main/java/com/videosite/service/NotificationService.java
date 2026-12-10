@@ -125,9 +125,13 @@ public class NotificationService {
                 .filter(id -> id != null)
                 .distinct()
                 .toList();
-        List<User> actors = userMapper.selectBatchIds(actorIds);
-        Map<Long, User> actorMap = actors.stream()
-                .collect(Collectors.toMap(User::getId, Function.identity()));
+        // 整页都是管理员操作（actorId 全为 null）时不能 selectBatchIds(空集合)，
+        // 否则 MyBatis-Plus 会拼出 `WHERE id IN ()` 导致 SQL 语法错误；
+        // 这里用 Collections.emptyMap()（Map.of() 不接受 null 键，后面 actorMap.get(null) 会 NPE）
+        Map<Long, User> actorMap = actorIds.isEmpty()
+                ? java.util.Collections.emptyMap()
+                : userMapper.selectBatchIds(actorIds).stream()
+                        .collect(Collectors.toMap(User::getId, Function.identity()));
 
         List<NotificationResponse> list = new ArrayList<>();
         for (Notification n : records) {

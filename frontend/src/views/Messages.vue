@@ -1,6 +1,6 @@
 <template>
-  <div class="messages-page">
-    <!-- 左侧对话列表 -->
+  <div class="messages-page" :class="{ 'chat-open': !!selectedUserId }">
+    <!-- 左侧对话列表（窄屏下单独占一屏） -->
     <div class="conversation-list">
       <div class="conversation-header">
         <h2>私信</h2>
@@ -37,12 +37,17 @@
       </div>
     </div>
 
-    <!-- 右侧聊天窗口 -->
+    <!-- 右侧聊天窗口（窄屏下点开某人才显示） -->
     <div class="chat-window">
       <template v-if="selectedUserId">
         <!-- 聊天头部 -->
         <div class="chat-header">
           <div class="chat-header-left">
+            <button class="chat-back" @click="goBackToList" aria-label="返回会话列表">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/>
+              </svg>
+            </button>
             <div class="chat-avatar-wrapper">
               <el-avatar :size="36" :src="otherUserAvatar || undefined" class="chat-avatar">
                 {{ (otherUserName || '?').charAt(0).toUpperCase() }}
@@ -116,7 +121,7 @@
             @keydown.enter.exact.prevent="sendMessage"
             resize="none"
           />
-          <el-button type="primary" @click="sendMessage" :disabled="!messageText.trim()">
+          <el-button type="primary" @click="sendMessage" :disabled="sending || !messageText.trim()" :loading="sending">
             发送
           </el-button>
         </div>
@@ -130,7 +135,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import request from '../api/request'
@@ -147,18 +152,25 @@ const conversations = ref([])
 const loadingConversations = ref(false)
 const totalUnread = ref(0)
 
-const selectedUserId = ref(null)
 const messages = ref([])
 const loadingMessages = ref(false)
 const loadingMore = ref(false)
 const hasMore = ref(false)
 const oldestMessageId = ref(null)
 const messageText = ref('')
+const sending = ref(false)
 const messageList = ref(null)
 const otherUserOnline = ref(false)
 
 let offChatMessage = null
 let offPresenceChange = null
+
+// 当前会话来自路由参数：/messages 是列表，/messages/:userId 是聊天窗。
+// 这样手机返回键天然回到列表，且单个对话可以分享链接。
+const selectedUserId = computed(() => {
+  const id = Number(route.params.userId)
+  return Number.isInteger(id) && id > 0 ? id : null
+})
 
 const currentConversation = computed(() => {
   return conversations.value.find(c => c.otherUserId === selectedUserId.value)
@@ -209,8 +221,9 @@ async function fetchConversations() {
       const conv = conversations.value.find(c => c.otherUserId === selectedUserId.value)
       if (conv) otherUserOnline.value = conv.online || false
     }
-    if (!selectedUserId.value && conversations.value.length > 0) {
-      openConversation(conversations.value[0].otherUserId)
+    // 直接通过链接进入某个对话时，会话列表里可能还没有这个人
+    if (selectedUserId.value && !currentConversation.value) {
+      await ensureConversationEntry(selectedUserId.value)
     }
   } catch (e) {
     // ignore
@@ -219,8 +232,39 @@ async function fetchConversations() {
   }
 }
 
-async function openConversation(userId) {
-  selectedUserId.value = userId
+// 为不在会话列表里的用户补一条占位会话（用于 /messages/:id 直达）
+async function ensureConversationEntry(userId) {
+  if (!userId || conversations.value.some(c => c.otherUserId === userId)) return
+  const placeholder = {
+    otherUserId: userId,
+    otherUserName: null,
+    otherUserAvatar: null,
+    lastMessageContent: '',
+    lastMessageTime: null,
+    unreadCount: 0,
+    online: false
+  }
+  conversations.value = [placeholder, ...conversations.value]
+  try {
+    const res = await request.get(`/users/${userId}`)
+    const u = res.data
+    const conv = conversations.value.find(c => c.otherUserId === userId)
+    if (conv) {
+      conv.otherUserName = u.username
+      conv.otherUserAvatar = u.avatar
+    }
+  } catch (e) {
+    // ignore
+  }
+}
+
+// 进入会话：只改路由，加载行为交给下面的 watch
+function openConversation(userId) {
+  if (!userId || userId === selectedUserId.value) return
+  router.push({ name: 'Messages', params: { userId: String(userId) } })
+}
+
+async function loadMessages(userId) {
   loadingMessages.value = true
   try {
     const res = await request.get(`/messages/${userId}`)
@@ -228,8 +272,21 @@ async function openConversation(userId) {
     hasMore.value = messages.value.length >= 20
     oldestMessageId.value = messages.value.length > 0 ? messages.value[0].id : null
 
-    // 标记已读
-    request.put(`/messages/read/${userId}`).catch(() => {})
+    // 标记已读：必须等接口返回再刷新会话列表，
+    // 否则 fetchConversations 可能读到"还没标已读"的旧数据，未读角标会残留。
+    const targetConv = conversations.value.find(c => c.otherUserId === userId)
+    try {
+      await request.put(`/messages/read/${userId}`)
+    } catch (e) {
+      // 标记失败不影响继续看消息
+    }
+    // 先本地把这一个会话的未读清掉，界面不用等列表接口回来
+    if (targetConv && targetConv.unreadCount) {
+      totalUnread.value = Math.max(0, totalUnread.value - targetConv.unreadCount)
+      targetConv.unreadCount = 0
+    }
+    // 侧边栏角标跟着一起清
+    wsStore.refreshMessagesUnread()
 
     // 获取在线状态
     try {
@@ -250,8 +307,31 @@ async function openConversation(userId) {
   }
 }
 
+// 路由里的 userId 变化就重新加载：点会话、浏览器前进后退、直接访问链接都走这里
+watch(selectedUserId, async (id) => {
+  if (!id) {
+    messages.value = []
+    hasMore.value = false
+    oldestMessageId.value = null
+    otherUserOnline.value = false
+    messageText.value = ''
+    return
+  }
+  await ensureConversationEntry(id)
+  await loadMessages(id)
+}, { immediate: true })
+
+// 返回会话列表：优先用浏览器后退（这样手机上按返回键和点返回按钮行为一致）
+function goBackToList() {
+  if (window.history.state && window.history.state.back) {
+    router.back()
+  } else {
+    router.push({ name: 'Messages' })
+  }
+}
+
 async function loadMore() {
-  if (!oldestMessageId.value || loadingMore.value) return
+  if (!oldestMessageId.value || loadingMore.value || !selectedUserId.value) return
   loadingMore.value = true
   try {
     const res = await request.get(`/messages/${selectedUserId.value}`, {
@@ -287,22 +367,34 @@ function handleScroll() {
 
 async function sendMessage() {
   const content = messageText.value.trim()
-  if (!content || !selectedUserId.value) return
+  // sending 是发送锁：连按回车不会重复提交同一条
+  if (!content || !selectedUserId.value || sending.value) return
+  const receiverId = selectedUserId.value
+  sending.value = true
+  messageText.value = ''
   try {
-    await request.post('/messages', {
-      receiverId: selectedUserId.value,
-      content: content
-    })
-    messageText.value = ''
-    const res = await request.get(`/messages/${selectedUserId.value}`)
-    messages.value = res.data || []
-    hasMore.value = messages.value.length >= 20
-    oldestMessageId.value = messages.value.length > 0 ? messages.value[0].id : null
+    const res = await request.post('/messages', { receiverId, content })
+    // 只把服务端返回的这条追加进来：不再整页重拉，
+    // 否则会把用户往上翻加载过的历史消息重置成"最后 20 条"。
+    const saved = res.data
+    if (saved && !messages.value.some(m => m.id === saved.id)) {
+      // 发送接口不返回 createdAt，直接用 now 补上：
+      // 否则 new Date(null) 会变成 1970 年，排序把刚发的消息顶到列表最前面。
+      if (!saved.createdAt) saved.createdAt = new Date().toISOString()
+      // 接口按时间升序返回，直接追加即可，不要重新排序
+      messages.value.push(saved)
+      oldestMessageId.value = messages.value.length > 0 ? messages.value[0].id : null
+    }
     await nextTick()
     scrollToBottom()
+    // 会话列表里的"最后一条"要更新，但不阻塞输入
     fetchConversations()
   } catch (e) {
+    // 失败把内容还给用户，别让人白打一遍
+    messageText.value = messageText.value || content
     ElMessage.error('发送失败')
+  } finally {
+    sending.value = false
   }
 }
 
@@ -333,7 +425,7 @@ function handleDeleteConversation() {
       await request.delete(`/messages/conversation/${selectedUserId.value}`)
       ElMessage.success('对话已删除')
       messages.value = []
-      selectedUserId.value = null
+      goBackToList()
       fetchConversations()
     } catch (e) {
       ElMessage.error('删除失败')
@@ -365,41 +457,31 @@ function formatMsgTime(createdAt) {
 }
 
 onMounted(async () => {
-  await fetchConversations()
-  const to = route.query.to
-  if (to) {
-    const targetUserId = Number(to)
-    if (!conversations.value.find(c => c.otherUserId === targetUserId)) {
-      conversations.value.unshift({
-        otherUserId: targetUserId,
-        otherUserName: null,
-        otherUserAvatar: null,
-        lastMessageContent: '',
-        lastMessageTime: null,
-        unreadCount: 0,
-        online: false
-      })
-      try {
-        const res = await request.get(`/users/${targetUserId}`)
-        const u = res.data
-        const conv = conversations.value[0]
-        conv.otherUserName = u.username
-        conv.otherUserAvatar = u.avatar
-      } catch (e) {
-        // ignore
-      }
-    }
-    openConversation(targetUserId)
-  } else if (conversations.value.length > 0) {
-    openConversation(conversations.value[0].otherUserId)
+  // 兼容旧链接 /messages?to=123：换成新地址后由 watch 负责加载
+  const to = Number(route.query.to)
+  if (Number.isInteger(to) && to > 0) {
+    router.replace({ name: 'Messages', params: { userId: String(to) } })
   }
+  await fetchConversations()
+
   offChatMessage = wsStore.onChatMessage((incoming) => {
     // 直接追加新消息，避免全量重新拉取导致闪烁
     if (selectedUserId.value && incoming.senderId === selectedUserId.value) {
-      messages.value.push(incoming)
-      messages.value.sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt))
+      // 按 id 去重：多标签页/断线重连后可能收到同一条
+      if (!messages.value.some(m => m.id === incoming.id)) {
+        // 保持服务端升序：直接追加，不重新排序（WS 消息可能没有 createdAt）
+        if (!incoming.createdAt) incoming.createdAt = new Date().toISOString()
+        messages.value.push(incoming)
+      }
       // 滚动到底部
       nextTick(() => scrollToBottom())
+      // 正在看这个会话：立刻标已读，否则角标会为"已经看过的消息"再亮起来
+      request.put(`/messages/read/${selectedUserId.value}`)
+        .then(() => wsStore.refreshMessagesUnread())
+        .catch(() => {})
+    } else {
+      // 没打开这个会话：未读角标要亮
+      wsStore.refreshMessagesUnread()
     }
     fetchConversations()
   })
@@ -426,7 +508,7 @@ onUnmounted(() => {
 <style scoped>
 .messages-page {
   display: flex;
-  height: calc(100vh - 56px);
+  height: calc(100vh - var(--yt-header-height, 56px));
   background: #fff;
 }
 
@@ -549,6 +631,7 @@ onUnmounted(() => {
 /* 右侧聊天窗口 */
 .chat-window {
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   background: #fff;
@@ -557,6 +640,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   padding: 12px 20px;
   border-bottom: 1px solid #e5e5e5;
 }
@@ -564,6 +648,29 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+}
+/* 返回列表按钮：只有窄屏（两段式）才出现 */
+.chat-back {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  background: none;
+  border-radius: 50%;
+  color: #0f0f0f;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.chat-back:hover {
+  background: #f2f2f2;
+}
+.chat-back:focus-visible {
+  outline: 2px solid #3ea6ff;
+  outline-offset: -2px;
 }
 .chat-avatar-wrapper {
   position: relative;
@@ -576,11 +683,15 @@ onUnmounted(() => {
 .chat-title-wrapper {
   display: flex;
   flex-direction: column;
+  min-width: 0;
 }
 .chat-title {
   font-size: 16px;
   font-weight: 500;
   color: #0f0f0f;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .chat-status {
   font-size: 12px;
@@ -588,6 +699,7 @@ onUnmounted(() => {
 }
 .del-conv-btn {
   color: #ff4444 !important;
+  flex-shrink: 0;
 }
 .message-list {
   flex: 1;
@@ -718,5 +830,53 @@ onUnmounted(() => {
 .placeholder-icon {
   font-size: 64px;
   margin-bottom: 16px;
+}
+
+/* ===== 窄屏：列表与聊天窗变成两段式 ===== */
+@media (max-width: 768px) {
+  .conversation-list {
+    width: 100%;
+    border-right: none;
+  }
+  .chat-window {
+    width: 100%;
+  }
+  /* 没选人时只显示列表；选了人只显示聊天窗 */
+  .messages-page:not(.chat-open) .chat-window {
+    display: none;
+  }
+  .messages-page.chat-open .conversation-list {
+    display: none;
+  }
+  .chat-back {
+    display: flex;
+  }
+  .conversation-header {
+    padding: 12px 16px;
+  }
+  .conversation-item {
+    padding: 12px 16px;
+  }
+  .chat-header {
+    padding: 10px 12px;
+  }
+  .message-list {
+    padding: 12px;
+    gap: 12px;
+  }
+  .msg-body {
+    max-width: 78%;
+  }
+  .message-input-area {
+    padding: 8px 12px;
+    gap: 8px;
+  }
+  .message-input-area .el-button {
+    height: 34px;
+    padding: 0 14px;
+  }
+  .chat-placeholder {
+    padding: 40px 0;
+  }
 }
 </style>

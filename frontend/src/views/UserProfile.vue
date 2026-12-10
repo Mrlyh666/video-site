@@ -46,6 +46,12 @@
       </div>
     </div>
 
+    <!-- 封禁提示：该账号已被封禁，发布的内容（视频/评论/弹幕）在处置期间不可见 -->
+    <div v-if="user.isBanned === 1" class="banned-banner">
+      <span class="banned-icon">⚠</span>
+      该账号因违反社区规定已被封禁，发布的内容暂不可见
+    </div>
+
     <!-- Tab 栏 -->
     <div class="tab-bar">
       <div
@@ -63,6 +69,7 @@
       <div v-if="videos.length === 0" class="empty-state">
         <div class="empty-icon">📹</div>
         <p v-if="isOwner">还没有投稿视频，<a href="#" @click.prevent="$router.push('/upload')">去投稿</a></p>
+        <p v-else-if="user.isBanned === 1">该账号已被封禁，内容暂不可见</p>
         <p v-else>该用户还没有投稿视频</p>
       </div>
       <div v-else class="video-grid">
@@ -476,6 +483,11 @@ async function saveProfile() {
     ElMessage.success('资料更新成功')
     editing.value = false
     await fetchUser()
+    // 改的是自己 -> 同步到全局 store，头部/侧边栏头像立即刷新
+    const selfId = userStore.userId
+    if (selfId && String(selfId) === String(route.params.id)) {
+      userStore.updateAvatar(editForm.avatar)
+    }
   } catch (err) {
     ElMessage.error(err.message || '更新失败')
   }
@@ -787,6 +799,29 @@ watch(activeTab, (tab) => {
   }
   .video-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+.banned-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 16px 32px 0;
+  padding: 10px 16px;
+  border-radius: 8px;
+  background: #fff4e5;
+  border: 1px solid #ffd8a8;
+  color: #b26a00;
+  font-size: 14px;
+}
+
+.banned-icon {
+  font-size: 16px;
+}
+
+@media (max-width: 767px) {
+  .banned-banner {
+    margin: 12px 16px 0;
   }
 }
 </style>

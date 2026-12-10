@@ -21,4 +21,9 @@ public class VideoDetailResponse {
     private Long collectionId;
     private String collectionName;
     private LocalDateTime createdAt;
+    // 审核/下架状态：非 APPROVED 或已下架时前端显示提示并隐藏播放器
+    private String reviewStatus;
+    private String reviewReason;
+    private Integer isHidden;
+    private String hideReason;
 }

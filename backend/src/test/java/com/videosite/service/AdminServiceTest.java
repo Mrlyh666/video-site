@@ -78,13 +78,15 @@ class AdminServiceTest {
     private JwtUtil jwtUtil;
 
     /**
-     * 初始化 Video 的 TableInfo，使 LambdaQueryWrapper/LambdaUpdateWrapper
+     * 初始化 Video / Comment / Danmaku 的 TableInfo，使 LambdaQueryWrapper/LambdaUpdateWrapper
      * 在单元测试中能解析列名（getSqlSegment/getSqlSet 需要）。
      */
     @BeforeAll
     static void initTableInfo() {
-        TableInfoHelper.initTableInfo(
-                new MapperBuilderAssistant(new MybatisConfiguration(), ""), Video.class);
+        MapperBuilderAssistant assistant = new MapperBuilderAssistant(new MybatisConfiguration(), "");
+        TableInfoHelper.initTableInfo(assistant, Video.class);
+        TableInfoHelper.initTableInfo(assistant, Comment.class);
+        TableInfoHelper.initTableInfo(assistant, Danmaku.class);
     }
 
     @BeforeEach
@@ -181,7 +183,7 @@ class AdminServiceTest {
     // ===== banUser / unbanUser tests =====
 
     @Test
-    @DisplayName("banUser sets isBanned to 1")
+    @DisplayName("banUser sets isBanned to 1 and hides the user's content")
     void test_banUser_setsIsBanned() {
         User user = new User();
         user.setId(2L);
@@ -195,11 +197,21 @@ class AdminServiceTest {
 
         assertEquals(1, user.getIsBanned());
         verify(userMapper).updateById(user);
+        // 封禁处置：视频置下架并标记来源 BAN、评论/弹幕标 hidden_by_ban
+        ArgumentCaptor<LambdaUpdateWrapper<Video>> videoCaptor = ArgumentCaptor.forClass(LambdaUpdateWrapper.class);
+        verify(videoMapper).update(isNull(), videoCaptor.capture());
+        assertTrue(videoCaptor.getValue().getSqlSet().contains("hidden_by"));
+        ArgumentCaptor<LambdaUpdateWrapper<Comment>> commentCaptor = ArgumentCaptor.forClass(LambdaUpdateWrapper.class);
+        verify(commentMapper).update(isNull(), commentCaptor.capture());
+        assertTrue(commentCaptor.getValue().getSqlSet().contains("hidden_by_ban"));
+        ArgumentCaptor<LambdaUpdateWrapper<Danmaku>> danmakuCaptor = ArgumentCaptor.forClass(LambdaUpdateWrapper.class);
+        verify(danmakuMapper).update(isNull(), danmakuCaptor.capture());
+        assertTrue(danmakuCaptor.getValue().getSqlSet().contains("hidden_by_ban"));
         verify(banStatusService).evict(2L);
     }
 
     @Test
-    @DisplayName("unbanUser sets isBanned to 0")
+    @DisplayName("unbanUser sets isBanned to 0 and restores ban-hidden content")
     void test_unbanUser_setsIsBanned() {
         User user = new User();
         user.setId(2L);
@@ -213,7 +225,30 @@ class AdminServiceTest {
 
         assertEquals(0, user.getIsBanned());
         verify(userMapper).updateById(user);
+        // 解封只恢复来源为 BAN 的内容（管理员手动下架的保持下架）
+        ArgumentCaptor<LambdaUpdateWrapper<Video>> videoCaptor = ArgumentCaptor.forClass(LambdaUpdateWrapper.class);
+        verify(videoMapper).update(isNull(), videoCaptor.capture());
+        assertTrue(videoCaptor.getValue().getSqlSet().contains("is_hidden"));
+        assertTrue(videoCaptor.getValue().getSqlSet().contains("hidden_by"));
+        verify(commentMapper).update(isNull(), any(LambdaUpdateWrapper.class));
+        verify(danmakuMapper).update(isNull(), any(LambdaUpdateWrapper.class));
         verify(banStatusService).evict(2L);
+    }
+
+    @Test
+    @DisplayName("unhideVideo refuses to unhide a video hidden because of ban")
+    void test_unhideVideo_refusesBanHiddenVideo() {
+        Video video = new Video();
+        video.setId(10L);
+        video.setIsDeleted(0);
+        video.setIsHidden(1);
+        video.setHiddenBy("BAN");
+        when(videoMapper.selectById(10L)).thenReturn(video);
+
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> adminService.unhideVideo(10L));
+        assertTrue(e.getMessage().contains("解封作者"));
+        verify(videoMapper, never()).update(any(), any());
     }
 
     @Test
@@ -463,6 +498,106 @@ class AdminServiceTest {
                 () -> adminService.unhideVideo(99L));
         assertEquals("视频不存在", exception.getMessage());
         verify(videoMapper, never()).update(any(), any());
+    }
+
+    // ===== approveVideo / rejectVideo（预审核）tests =====
+
+    @Test
+    @DisplayName("approveVideo: 标记 APPROVED 并通知作者审核通过")
+    void test_approveVideo_setsApprovedAndNotifies() {
+        Video video = new Video();
+        video.setId(10L);
+        video.setTitle("Test Video");
+        video.setUploaderId(3L);
+        video.setIsDeleted(0);
+        video.setReviewStatus("PENDING");
+
+        when(videoMapper.selectById(10L)).thenReturn(video);
+        when(videoMapper.update(isNull(), any(LambdaUpdateWrapper.class))).thenReturn(1);
+
+        adminService.approveVideo(10L, 1L);
+
+        ArgumentCaptor<LambdaUpdateWrapper<Video>> captor = ArgumentCaptor.forClass(LambdaUpdateWrapper.class);
+        verify(videoMapper).update(isNull(), captor.capture());
+        assertTrue(captor.getValue().getSqlSet().contains("review_status"));
+        verify(notificationService).createAndPush(eq(3L), isNull(), eq("video_approved"), eq(10L), anyString());
+    }
+
+    @Test
+    @DisplayName("approveVideo: 视频不存在抛 IllegalArgumentException")
+    void test_approveVideo_notFound() {
+        when(videoMapper.selectById(99L)).thenReturn(null);
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> adminService.approveVideo(99L, 1L));
+        assertEquals("视频不存在", exception.getMessage());
+        verify(videoMapper, never()).update(any(), any());
+        verify(notificationService, never()).createAndPush(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("rejectVideo: 标记 REJECTED，去空格后的原因写进通知")
+    void test_rejectVideo_setsRejectedAndNotifiesWithReason() {
+        Video video = new Video();
+        video.setId(10L);
+        video.setTitle("Test Video");
+        video.setUploaderId(3L);
+        video.setIsDeleted(0);
+        video.setReviewStatus("PENDING");
+
+        when(videoMapper.selectById(10L)).thenReturn(video);
+        when(videoMapper.update(isNull(), any(LambdaUpdateWrapper.class))).thenReturn(1);
+
+        adminService.rejectVideo(10L, "  画质不清晰  ", 1L);
+
+        ArgumentCaptor<LambdaUpdateWrapper<Video>> captor = ArgumentCaptor.forClass(LambdaUpdateWrapper.class);
+        verify(videoMapper).update(isNull(), captor.capture());
+        assertTrue(captor.getValue().getSqlSet().contains("review_status"));
+
+        ArgumentCaptor<String> contentCaptor = ArgumentCaptor.forClass(String.class);
+        verify(notificationService).createAndPush(eq(3L), isNull(), eq("video_rejected"), eq(10L), contentCaptor.capture());
+        assertTrue(contentCaptor.getValue().contains("画质不清晰"));
+    }
+
+    @Test
+    @DisplayName("rejectVideo: 驳回原因不能为空")
+    void test_rejectVideo_blankReasonRejected() {
+        Video video = new Video();
+        video.setId(10L);
+        video.setIsDeleted(0);
+        when(videoMapper.selectById(10L)).thenReturn(video);
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> adminService.rejectVideo(10L, "   ", 1L));
+        assertEquals("驳回原因不能为空", exception.getMessage());
+        verify(videoMapper, never()).update(any(), any());
+        verify(notificationService, never()).createAndPush(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("approveVideos: 批量通过只处理待审核视频，返回实际通过数量")
+    void test_approveVideos_batchSkipsNonPending() {
+        Video pending = new Video();
+        pending.setId(10L);
+        pending.setTitle("待审视频");
+        pending.setUploaderId(3L);
+        pending.setIsDeleted(0);
+        pending.setReviewStatus("PENDING");
+        Video approved = new Video();
+        approved.setId(11L);
+        approved.setTitle("已通过视频");
+        approved.setUploaderId(4L);
+        approved.setIsDeleted(0);
+        approved.setReviewStatus("APPROVED");
+
+        when(videoMapper.selectBatchIds(any())).thenReturn(java.util.List.of(pending, approved));
+        when(videoMapper.update(isNull(), any(LambdaUpdateWrapper.class))).thenReturn(1);
+
+        int approvedCount = adminService.approveVideos(java.util.List.of(10L, 11L), 1L);
+
+        assertEquals(1, approvedCount);
+        verify(notificationService, org.mockito.Mockito.times(1))
+                .createAndPush(eq(3L), isNull(), eq("video_approved"), eq(10L), anyString());
     }
 
     // ===== listVideos filter and sort tests =====

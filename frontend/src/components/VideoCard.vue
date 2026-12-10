@@ -2,23 +2,26 @@
   <div class="yt-video-card" @click="$router.push(`/video/${video.id}`)">
     <!-- 缩略图区域 -->
     <div class="thumbnail-wrapper">
-      <div class="thumbnail-placeholder" v-if="!video.thumbnail">
+      <div class="thumbnail-placeholder" v-if="!video.thumbnail || thumbFailed">
         <svg width="48" height="48" viewBox="0 0 24 24" fill="currentColor">
           <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2zm7 3v10l8-5z"/>
         </svg>
       </div>
-      <img v-else :src="video.thumbnail" class="thumbnail" :alt="video.title" loading="lazy" />
+      <img v-else :src="video.thumbnail" class="thumbnail" :alt="video.title" loading="lazy" @error="thumbFailed = true" />
       <!-- 时长标签 -->
       <span class="duration" v-if="video.duration">{{ formatDuration(video.duration) }}</span>
+      <!-- 审核/上下架状态：只在作者自己的列表里出现（公开列表不会有这些状态） -->
+      <span v-if="statusTag" class="status-tag" :class="`status-${statusTag.key}`">{{ statusTag.text }}</span>
     </div>
     <!-- 信息区域：YouTube 风格横向布局 -->
     <div class="card-info">
       <el-avatar :size="36" class="channel-avatar" @click.stop="$router.push(`/user/${video.uploaderId}`)">
-        <img v-if="video.uploaderAvatar" :src="video.uploaderAvatar" class="avatar-img" />
+        <img v-if="video.uploaderAvatar && !avatarFailed" :src="video.uploaderAvatar" class="avatar-img" @error="avatarFailed = true" />
         <template v-else>{{ (video.uploaderName || '?').charAt(0).toUpperCase() }}</template>
       </el-avatar>
       <div class="info-text">
         <h3 class="title" v-html="displayTitle"></h3>
+        <p class="desc-snippet" v-if="descriptionSnippet" v-html="descriptionSnippet"></p>
         <div class="channel-name" @click.stop="$router.push(`/user/${video.uploaderId}`)">
           {{ video.uploaderName || '未知用户' }}
         </div>
@@ -33,8 +36,8 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
-import { highlight } from '../utils/highlight'
+import { computed, ref } from 'vue'
+import { highlight, snippet } from '../utils/highlight'
 
 const props = defineProps({
   video: {
@@ -47,7 +50,34 @@ const props = defineProps({
   }
 })
 
+// 封面文件缺失（404）时退回占位图，避免显示破图
+const thumbFailed = ref(false)
+// 头像文件缺失时退回首字母
+const avatarFailed = ref(false)
+
 const displayTitle = computed(() => highlight(props.video.title, props.highlightKeyword))
+
+// 作者自己的列表里标注视频状态：待审核 / 已驳回 / 已下架
+const statusTag = computed(() => {
+  const v = props.video
+  if (!v) return null
+  if (v.isHidden === 1) return { key: 'hidden', text: '已下架' }
+  if (v.reviewStatus === 'PENDING') return { key: 'pending', text: '审核中' }
+  if (v.reviewStatus === 'REJECTED') return { key: 'rejected', text: '已驳回' }
+  return null
+})
+
+// 标题没命中、简介命中时，补一段带高亮的简介片段，让用户知道这条为什么被搜出来
+const titleMatched = computed(() => {
+  if (!props.highlightKeyword || !props.video.title) return false
+  return String(props.video.title).toLowerCase().includes(props.highlightKeyword.toLowerCase())
+})
+
+const descriptionSnippet = computed(() => {
+  if (titleMatched.value) return ''
+  const part = snippet(props.video.description, props.highlightKeyword)
+  return part ? highlight(part, props.highlightKeyword) : ''
+})
 
 function formatDuration(seconds) {
   const mins = Math.floor(seconds / 60)
@@ -127,6 +157,26 @@ function formatTime(createdAt) {
   line-height: 1.6;
 }
 
+/* 审核状态角标（作者自己的视频列表） */
+.status-tag {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 1px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.8;
+  color: #fff;
+}
+.status-tag.status-pending {
+  background: rgba(230, 145, 0, 0.92);
+}
+.status-tag.status-rejected,
+.status-tag.status-hidden {
+  background: rgba(200, 30, 30, 0.92);
+}
+
 /* 信息区域 */
 .card-info {
   display: flex;
@@ -166,6 +216,17 @@ function formatTime(createdAt) {
   cursor: pointer;
   display: -webkit-box;
   -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+/* 搜索结果里"为什么匹配"的简介片段 */
+.desc-snippet {
+  font-size: 12px;
+  line-height: 18px;
+  color: #606060;
+  margin: 0 0 4px 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }

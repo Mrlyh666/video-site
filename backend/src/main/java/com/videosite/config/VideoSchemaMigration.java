@@ -34,12 +34,131 @@ public class VideoSchemaMigration implements CommandLineRunner {
         addBannedColumnIfNotExists();
         addHiddenColumnIfNotExists();
         addHideReasonColumnIfNotExists();
+        addReviewColumnIfNotExists();
+        addReviewTraceColumnIfNotExists();
+        addBanDispositionColumnsIfNotExists();
         addCollectionIdColumnIfNotExists();
         createIndexIfNotExists("idx_danmaku_video", "danmaku", "video_id");
         createIndexIfNotExists("idx_upload_user_md5", "video_uploads", "user_id, file_md5");
         createIndexIfNotExists("idx_upload_status", "video_uploads", "status");
         createIndexIfNotExists("idx_notif_receiver", "notifications", "receiver_id, is_read");
         createIndexIfNotExists("idx_notif_receiver_created", "notifications", "receiver_id, created_at");
+        // 首页四种排序维度（最新/最多播放/点赞最多/时长）的索引，避免 ORDER BY 全表排序
+        createIndexIfNotExists("idx_videos_created", "videos", "created_at");
+        createIndexIfNotExists("idx_videos_views", "videos", "views");
+        createIndexIfNotExists("idx_videos_likes", "videos", "likes");
+        createIndexIfNotExists("idx_videos_duration", "videos", "duration");
+        // 预审核：待审核队列筛选
+        createIndexIfNotExists("idx_videos_review", "videos", "review_status");
+    }
+
+    /**
+     * 添加 review_status / review_reason 列（不存在则添加），并把存量视频回填为审核通过。
+     * <p>
+     * 存量视频在上线前就已经是公开的，不能因为引入预审核就全部消失，所以统一回填 APPROVED；
+     * 之后上传的新视频由上传流程显式写 PENDING。
+     */
+    private void addReviewColumnIfNotExists() {
+        try {
+            jdbcTemplate.execute(
+                "ALTER TABLE videos ADD COLUMN review_status VARCHAR(20) DEFAULT NULL "
+                + "COMMENT '审核状态 PENDING待审核 APPROVED已通过 REJECTED已驳回'"
+            );
+            log.info("数据库迁移完成：videos.review_status 列添加成功");
+        } catch (Exception e) {
+            log.info("数据库迁移跳过：videos.review_status 列已存在");
+        }
+        try {
+            jdbcTemplate.execute(
+                "ALTER TABLE videos ADD COLUMN review_reason VARCHAR(255) COMMENT '审核驳回原因'"
+            );
+            log.info("数据库迁移完成：videos.review_reason 列添加成功");
+        } catch (Exception e) {
+            log.info("数据库迁移跳过：videos.review_reason 列已存在");
+        }
+        backfillReviewStatus();
+    }
+
+    /** 存量视频回填为已通过，并把列默认值改成 PENDING（新视频默认待审核）。 */
+    private void backfillReviewStatus() {
+        try {
+            int updated = jdbcTemplate.update(
+                "UPDATE videos SET review_status = 'APPROVED' WHERE review_status IS NULL"
+            );
+            if (updated > 0) {
+                log.info("数据库迁移完成：{} 个存量视频标记为审核通过", updated);
+            }
+        } catch (Exception e) {
+            log.warn("数据库迁移跳过：存量视频审核状态回填失败：{}", e.getMessage());
+        }
+        try {
+            jdbcTemplate.execute(
+                "ALTER TABLE videos ALTER COLUMN review_status SET DEFAULT 'PENDING'"
+            );
+        } catch (Exception e) {
+            log.info("数据库迁移跳过：videos.review_status 默认值设置失败（可能已是 PENDING）");
+        }
+    }
+
+    /**
+     * 添加审核痕迹列 reviewer_id / reviewed_at（不存在则添加）。
+     * <p>
+     * 只记录"谁在什么时候审的"，不影响可见性；存量视频这两列留空。
+     */
+    private void addReviewTraceColumnIfNotExists() {
+        try {
+            jdbcTemplate.execute(
+                "ALTER TABLE videos ADD COLUMN reviewer_id BIGINT COMMENT '审核人（管理员）ID，留存审核痕迹'"
+            );
+            log.info("数据库迁移完成：videos.reviewer_id 列添加成功");
+        } catch (Exception e) {
+            log.info("数据库迁移跳过：videos.reviewer_id 列已存在");
+        }
+        try {
+            jdbcTemplate.execute(
+                "ALTER TABLE videos ADD COLUMN reviewed_at DATETIME COMMENT '审核时间'"
+            );
+            log.info("数据库迁移完成：videos.reviewed_at 列添加成功");
+        } catch (Exception e) {
+            log.info("数据库迁移跳过：videos.reviewed_at 列已存在");
+        }
+    }
+
+    /**
+     * 添加封禁处置相关列（不存在则添加）：
+     * videos.hidden_by 记录下架来源（ADMIN 手动 / BAN 封禁自动），
+     * comments.hidden_by_ban / danmaku.hidden_by_ban 记录因作者被封禁而隐藏。
+     * <p>
+     * 封禁处置是"软处理"：只标记不可见，解封时按来源恢复，数据本身不删。
+     */
+    private void addBanDispositionColumnsIfNotExists() {
+        try {
+            jdbcTemplate.execute(
+                "ALTER TABLE videos ADD COLUMN hidden_by VARCHAR(16) "
+                + "COMMENT '下架来源：ADMIN 管理员手动下架 / BAN 因作者被封禁自动下架（解封后自动恢复）'"
+            );
+            log.info("数据库迁移完成：videos.hidden_by 列添加成功");
+        } catch (Exception e) {
+            log.info("数据库迁移跳过：videos.hidden_by 列已存在");
+        }
+        try {
+            jdbcTemplate.execute(
+                "ALTER TABLE comments ADD COLUMN hidden_by_ban TINYINT DEFAULT 0 "
+                + "COMMENT '是否因作者被封禁而隐藏 0可见 1隐藏（解封后自动恢复）'"
+            );
+            log.info("数据库迁移完成：comments.hidden_by_ban 列添加成功");
+        } catch (Exception e) {
+            log.info("数据库迁移跳过：comments.hidden_by_ban 列已存在");
+        }
+        try {
+            jdbcTemplate.execute(
+                "ALTER TABLE danmaku ADD COLUMN hidden_by_ban TINYINT DEFAULT 0 "
+                + "COMMENT '是否因作者被封禁而隐藏 0可见 1隐藏（解封后自动恢复）'"
+            );
+            log.info("数据库迁移完成：danmaku.hidden_by_ban 列添加成功");
+        } catch (Exception e) {
+            log.info("数据库迁移跳过：danmaku.hidden_by_ban 列已存在");
+        }
     }
 
     /**

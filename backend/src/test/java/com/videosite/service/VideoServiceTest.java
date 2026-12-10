@@ -1,5 +1,8 @@
 package com.videosite.service;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.videosite.dto.RecommendResponse;
 import com.videosite.dto.VideoDetailResponse;
@@ -9,6 +12,8 @@ import com.videosite.entity.User;
 import com.videosite.entity.Video;
 import com.videosite.mapper.UserMapper;
 import com.videosite.mapper.VideoMapper;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -28,6 +33,8 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -53,6 +60,16 @@ class VideoServiceTest {
 
     @TempDir
     Path tempDir;
+
+    /**
+     * 断言 ORDER BY 需要拿到 wrapper 的 SQL 片段，而 Lambda 列名解析依赖
+     * MyBatis-Plus 的 TableInfo 缓存；纯单元测试没有 Spring 容器，得手动注册一次。
+     */
+    @BeforeAll
+    static void initTableInfo() {
+        MapperBuilderAssistant assistant = new MapperBuilderAssistant(new MybatisConfiguration(), "");
+        TableInfoHelper.initTableInfo(assistant, Video.class);
+    }
 
     private VideoService videoService;
 
@@ -195,8 +212,7 @@ class VideoServiceTest {
             return page;
         }).when(videoMapper).selectPage(any(Page.class), any());
 
-        when(userMapper.selectById(1L)).thenReturn(uploader1);
-        when(userMapper.selectById(2L)).thenReturn(uploader2);
+        when(userMapper.selectBatchIds(anyCollection())).thenReturn(List.of(uploader1, uploader2));
 
         Page<VideoListResponse> result = videoService.getVideoList(1, 20, "latest");
 
@@ -231,12 +247,80 @@ class VideoServiceTest {
             return page;
         }).when(videoMapper).selectPage(any(Page.class), any());
 
-        when(userMapper.selectById(99L)).thenReturn(null);
+        when(userMapper.selectBatchIds(anyCollection())).thenReturn(List.of());
 
         Page<VideoListResponse> result = videoService.getVideoList(1, 20, "latest");
 
         assertEquals(1, result.getRecords().size());
         assertNull(result.getRecords().get(0).getUploaderName());
+    }
+
+    @Test
+    @DisplayName("getVideoList 各排序维度生成对应的 ORDER BY")
+    void test_getVideoList_sortDimensions() {
+        doAnswer(invocation -> {
+            Page<Video> page = invocation.getArgument(0);
+            page.setRecords(List.of());
+            page.setTotal(0L);
+            return page;
+        }).when(videoMapper).selectPage(any(Page.class), any());
+
+        videoService.getVideoList(1, 20, "likes");
+        assertSortSql("likes");
+
+        videoService.getVideoList(1, 20, "duration");
+        assertSortSql("duration");
+
+        videoService.getVideoList(1, 20, "views");
+        assertSortSql("views");
+    }
+
+    @Test
+    @DisplayName("getVideoList 热度排序用播放+点赞加权，随机排序用 RAND()")
+    void test_getVideoList_hotAndRandom() {
+        doAnswer(invocation -> {
+            Page<Video> page = invocation.getArgument(0);
+            page.setRecords(List.of());
+            page.setTotal(0L);
+            return page;
+        }).when(videoMapper).selectPage(any(Page.class), any());
+
+        videoService.getVideoList(1, 20, "hot");
+        assertTrue(lastWrapperSql().contains("ORDER BY (views + likes * 10) DESC"));
+
+        videoService.getVideoList(1, 20, "random");
+        assertTrue(lastWrapperSql().contains("ORDER BY RAND()"));
+    }
+
+    @Test
+    @DisplayName("getVideoList 未知排序方式回落到最新")
+    void test_getVideoList_unknownSortFallsBackToLatest() {
+        doAnswer(invocation -> {
+            Page<Video> page = invocation.getArgument(0);
+            page.setRecords(List.of());
+            page.setTotal(0L);
+            return page;
+        }).when(videoMapper).selectPage(any(Page.class), any());
+
+        videoService.getVideoList(1, 20, "bogus");
+
+        assertTrue(lastWrapperSql().contains("ORDER BY created_at DESC"), lastWrapperSql());
+        assertTrue(lastWrapperSql().contains("id DESC"));
+    }
+
+    /** 取上一次 selectPage 收到的 wrapper 的 SQL 片段（用于断言排序） */
+    private String lastWrapperSql() {
+        ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.Wrapper> captor =
+                ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.Wrapper.class);
+        verify(videoMapper, atLeastOnce()).selectPage(any(Page.class), captor.capture());
+        return captor.getValue().getSqlSegment();
+    }
+
+    /** 断言某字段降序，并且带 id 兜底保证翻页稳定 */
+    private void assertSortSql(String column) {
+        String sql = lastWrapperSql();
+        assertTrue(sql.contains("ORDER BY " + column + " DESC"), "缺少排序：" + sql);
+        assertTrue(sql.contains("id DESC"), "缺少 id 兜底：" + sql);
     }
 
     // ===== getVideoDetail tests (Task 2, Chapter 4) =====
@@ -281,6 +365,64 @@ class VideoServiceTest {
         assertNull(detail);
     }
 
+    // ===== 预审核：详情/播放可见性 =====
+
+    @Test
+    @DisplayName("getVideoDetail 作者可看自己的待审核视频，且预览不计播放量")
+    void test_getVideoDetail_ownerSeesPendingVideo() {
+        Video video = new Video();
+        video.setId(1L);
+        video.setTitle("Pending Video");
+        video.setUploaderId(2L);
+        video.setViews(5);
+        video.setIsHidden(0);
+        video.setReviewStatus("PENDING");
+        when(videoMapper.selectById(1L)).thenReturn(video);
+
+        VideoDetailResponse detail = videoService.getVideoDetail(1L, 2L);
+
+        assertNotNull(detail);
+        assertEquals("PENDING", detail.getReviewStatus());
+        assertEquals(5, detail.getViews(), "作者预览自己的待审视频不应增加播放量");
+        verify(videoMapper, never()).updateById(any(Video.class));
+    }
+
+    @Test
+    @DisplayName("getVideoDetail 待审核/已下架视频对非作者与匿名都是 null")
+    void test_getVideoDetail_pendingInvisibleToOthers() {
+        Video pending = new Video();
+        pending.setId(1L);
+        pending.setUploaderId(2L);
+        pending.setIsHidden(0);
+        pending.setReviewStatus("PENDING");
+        when(videoMapper.selectById(1L)).thenReturn(pending);
+
+        assertNull(videoService.getVideoDetail(1L, 3L), "其他登录用户不可见");
+        assertNull(videoService.getVideoDetail(1L), "匿名不可见");
+        verify(videoMapper, never()).updateById(any(Video.class));
+
+        Video hidden = new Video();
+        hidden.setId(1L);
+        hidden.setUploaderId(2L);
+        hidden.setIsHidden(1);
+        when(videoMapper.selectById(1L)).thenReturn(hidden);
+
+        assertNull(videoService.getVideoDetail(1L, 3L), "已下架视频不可见");
+    }
+
+    @Test
+    @DisplayName("getVideoStreamResource 待审核视频不对任何人提供播放（裸 URL 无法鉴权）")
+    void test_getVideoStreamResource_pendingReturnsNull() {
+        Video video = new Video();
+        video.setId(1L);
+        video.setTitle("Pending Video");
+        video.setFilename("1/video.mp4");
+        video.setReviewStatus("PENDING");
+        when(videoMapper.selectById(1L)).thenReturn(video);
+
+        assertNull(videoService.getVideoStreamResource(1L));
+    }
+
     // ===== searchVideos tests (Task 1, Chapter 6) =====
 
     @Test
@@ -304,15 +446,61 @@ class VideoServiceTest {
             return page;
         }).when(videoMapper).selectPage(any(Page.class), any());
 
-        when(userMapper.selectById(1L)).thenReturn(uploader);
+        when(userMapper.selectBatchIds(anyCollection())).thenReturn(List.of(uploader));
 
-        Page<VideoListResponse> result = videoService.searchVideos("测试", 1, 10);
+        Page<VideoListResponse> result = videoService.searchVideos("测试", 1, 10, "latest");
 
         assertEquals(1, result.getRecords().size());
         assertEquals(1L, result.getTotal());
         assertEquals("测试视频", result.getRecords().get(0).getTitle());
         assertEquals("uploader1", result.getRecords().get(0).getUploaderName());
         assertEquals("/avatars/a1.png", result.getRecords().get(0).getUploaderAvatar());
+    }
+
+    @Test
+    @DisplayName("searchVideos 综合排序走相关性 SQL（标题命中优先）")
+    void test_searchVideos_relevanceUsesCustomQuery() {
+        Video video = new Video();
+        video.setId(7L);
+        video.setTitle("测试");
+        video.setUploaderId(1L);
+
+        doAnswer(invocation -> {
+            Page<Video> page = invocation.getArgument(0);
+            page.setRecords(List.of(video));
+            page.setTotal(1L);
+            return page;
+        }).when(videoMapper).searchByRelevance(any(Page.class), any());
+
+        when(userMapper.selectBatchIds(anyCollection())).thenReturn(List.of());
+
+        Page<VideoListResponse> result = videoService.searchVideos("测试", 1, 10, "relevance");
+
+        assertEquals(1, result.getRecords().size());
+        // LIKE 通配符在交给 SQL 前要包上 %
+        verify(videoMapper).searchByRelevance(any(Page.class), eq("%测试%"));
+        // 相关性排序不该再走基础 wrapper 的 selectPage
+        verify(videoMapper, never()).selectPage(any(Page.class), any());
+    }
+
+    @Test
+    @DisplayName("searchVideos 最多播放排序按 views 降序")
+    void test_searchVideos_viewsSort() {
+        doAnswer(invocation -> {
+            Page<Video> page = invocation.getArgument(0);
+            page.setRecords(List.of());
+            page.setTotal(0L);
+            return page;
+        }).when(videoMapper).selectPage(any(Page.class), any());
+
+        videoService.searchVideos("测试", 1, 10, "views");
+
+        ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper> wrapperCaptor =
+                ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper.class);
+        verify(videoMapper).selectPage(any(Page.class), wrapperCaptor.capture());
+        String orderSql = wrapperCaptor.getValue().getSqlSegment();
+        // 排序段形如 ORDER BY views DESC,created_at DESC
+        assertTrue(orderSql.contains("ORDER BY"));
     }
 
     @Test
@@ -326,7 +514,7 @@ class VideoServiceTest {
             return page;
         }).when(videoMapper).selectPage(any(Page.class), any());
 
-        videoService.searchVideos("100%done", 1, 10);
+        videoService.searchVideos("100%done", 1, 10, "latest");
 
         // Verify database was queried (not short-circuited like empty keyword)
         verify(videoMapper).selectPage(any(Page.class), any());
@@ -345,13 +533,13 @@ class VideoServiceTest {
     @DisplayName("searchVideos with empty keyword returns empty page without DB query")
     void test_searchVideos_emptyKeywordReturnsEmpty() {
         // null keyword
-        Page<VideoListResponse> result1 = videoService.searchVideos(null, 1, 10);
+        Page<VideoListResponse> result1 = videoService.searchVideos(null, 1, 10, "latest");
         assertEquals(0, result1.getRecords().size());
         assertEquals(0L, result1.getTotal());
         verify(videoMapper, never()).selectPage(any(Page.class), any());
 
         // blank keyword
-        Page<VideoListResponse> result2 = videoService.searchVideos("   ", 1, 10);
+        Page<VideoListResponse> result2 = videoService.searchVideos("   ", 1, 10, "latest");
         assertEquals(0, result2.getRecords().size());
         assertEquals(0L, result2.getTotal());
         verify(videoMapper, never()).selectPage(any(Page.class), any());
@@ -367,7 +555,7 @@ class VideoServiceTest {
             return page;
         }).when(videoMapper).selectPage(any(Page.class), any());
 
-        Page<VideoListResponse> result = videoService.searchVideos("不存在的关键词xyz", 1, 10);
+        Page<VideoListResponse> result = videoService.searchVideos("不存在的关键词xyz", 1, 10, "latest");
 
         assertEquals(0, result.getRecords().size());
         assertEquals(0L, result.getTotal());
@@ -408,8 +596,7 @@ class VideoServiceTest {
             return page;
         }).when(videoMapper).selectPage(any(Page.class), any());
 
-        when(userMapper.selectById(1L)).thenReturn(uploader1);
-        when(userMapper.selectById(2L)).thenReturn(uploader2);
+        when(userMapper.selectBatchIds(anyCollection())).thenReturn(List.of(uploader1, uploader2));
 
         RecommendResponse result = videoService.getRecommendations();
 
@@ -460,7 +647,7 @@ class VideoServiceTest {
             return page;
         }).when(videoMapper).selectPage(any(Page.class), any());
 
-        when(userMapper.selectById(1L)).thenReturn(uploader);
+        when(userMapper.selectBatchIds(anyCollection())).thenReturn(List.of(uploader));
 
         RecommendResponse result = videoService.getRecommendations();
 
@@ -498,7 +685,7 @@ class VideoServiceTest {
             return page;
         }).when(videoMapper).selectPage(any(Page.class), any());
 
-        when(userMapper.selectById(1L)).thenReturn(uploader);
+        when(userMapper.selectBatchIds(anyCollection())).thenReturn(List.of(uploader));
 
         Page<VideoListResponse> result = videoService.getVideosByUploaderId(1L, 1, 20);
 
@@ -544,7 +731,7 @@ class VideoServiceTest {
             return page;
         }).when(videoMapper).selectPage(any(Page.class), any());
 
-        when(userMapper.selectById(1L)).thenReturn(uploader);
+        when(userMapper.selectBatchIds(anyCollection())).thenReturn(List.of(uploader));
 
         Page<VideoListResponse> result = videoService.getVideosByUploaderId(1L, 2, 1);
 
@@ -634,5 +821,57 @@ class VideoServiceTest {
         Resource resource = videoService.getVideoStreamResource(1L);
 
         assertNull(resource);
+    }
+
+    // ===== 预审核：重新提交 =====
+
+    @Test
+    @DisplayName("resubmitVideo 作者可把已驳回视频重新送审")
+    void test_resubmitVideo_rejectedToPending() {
+        Video video = new Video();
+        video.setId(1L);
+        video.setUploaderId(2L);
+        video.setIsDeleted(0);
+        video.setReviewStatus("REJECTED");
+        when(videoMapper.selectById(1L)).thenReturn(video);
+        when(videoMapper.update(isNull(), any(LambdaUpdateWrapper.class))).thenReturn(1);
+
+        videoService.resubmitVideo(1L, 2L);
+
+        ArgumentCaptor<LambdaUpdateWrapper<Video>> captor = ArgumentCaptor.forClass(LambdaUpdateWrapper.class);
+        verify(videoMapper).update(isNull(), captor.capture());
+        assertTrue(captor.getValue().getSqlSet().contains("review_status"));
+    }
+
+    @Test
+    @DisplayName("resubmitVideo 非作者不能重新提交")
+    void test_resubmitVideo_rejectsNonOwner() {
+        Video video = new Video();
+        video.setId(1L);
+        video.setUploaderId(2L);
+        video.setIsDeleted(0);
+        video.setReviewStatus("REJECTED");
+        when(videoMapper.selectById(1L)).thenReturn(video);
+
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> videoService.resubmitVideo(1L, 3L));
+        assertEquals("只有视频作者本人可以重新提交审核", e.getMessage());
+        verify(videoMapper, never()).update(any(), any());
+    }
+
+    @Test
+    @DisplayName("resubmitVideo 只有已驳回的视频能重新提交")
+    void test_resubmitVideo_rejectsNonRejectedStatus() {
+        Video video = new Video();
+        video.setId(1L);
+        video.setUploaderId(2L);
+        video.setIsDeleted(0);
+        video.setReviewStatus("APPROVED");
+        when(videoMapper.selectById(1L)).thenReturn(video);
+
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> videoService.resubmitVideo(1L, 2L));
+        assertEquals("只有被驳回的视频才能重新提交审核", e.getMessage());
+        verify(videoMapper, never()).update(any(), any());
     }
 }

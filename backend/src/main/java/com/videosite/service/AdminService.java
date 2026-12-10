@@ -62,6 +62,13 @@ public class AdminService {
     @Value("${video.upload-path:uploads/videos/}")
     private String uploadPath;
 
+    /**
+     * 可选依赖：封禁/删除用户时踢掉该用户已建立的实时连接。
+     * 用字段注入 + required=false，避免改构造器影响既有单测。
+     */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.videosite.handler.WsHandler wsHandler;
+
     private static final Logger log = LoggerFactory.getLogger(AdminService.class);
 
     public AdminService(AdminMapper adminMapper, UserMapper userMapper, VideoMapper videoMapper,
@@ -154,6 +161,9 @@ public class AdminService {
 
     /**
      * 封禁用户。
+     * <p>
+     * 封禁是"软处置"：人不能登录，同时把其已发布内容标记为不可见（可恢复）——
+     * 视频置为下架并记录来源 BAN，评论/弹幕标记 hidden_by_ban；解封时按来源恢复。
      */
     @Transactional
     public void banUser(Long userId) {
@@ -163,7 +173,49 @@ public class AdminService {
         }
         user.setIsBanned(1);
         userMapper.updateById(user);
+        hideUserContent(userId);
         banStatusService.evict(userId);
+        // 已连上的 WebSocket 不会被 HTTP 拦截，封禁时主动断开
+        if (wsHandler != null) {
+            wsHandler.disconnectUser(userId);
+        }
+    }
+
+    /**
+     * 封禁处置：下架该用户的视频（只处理仍可见的，不动管理员已下架的），隐藏其评论与弹幕。
+     */
+    private void hideUserContent(Long userId) {
+        int hiddenVideos = videoMapper.update(null, new LambdaUpdateWrapper<Video>()
+                .eq(Video::getUploaderId, userId)
+                .eq(Video::getIsHidden, 0)
+                .set(Video::getIsHidden, 1)
+                .set(Video::getHiddenBy, "BAN"));
+        int hiddenComments = commentMapper.update(null, new LambdaUpdateWrapper<Comment>()
+                .eq(Comment::getUserId, userId)
+                .set(Comment::getHiddenByBan, 1));
+        int hiddenDanmaku = danmakuMapper.update(null, new LambdaUpdateWrapper<Danmaku>()
+                .eq(Danmaku::getUserId, userId)
+                .set(Danmaku::getHiddenByBan, 1));
+        log.info("封禁处置：userId={} 下架视频 {} 条，隐藏评论 {} 条、弹幕 {} 条",
+                userId, hiddenVideos, hiddenComments, hiddenDanmaku);
+    }
+
+    /**
+     * 解封处置：只恢复因封禁下架的内容（管理员手动下架的保持原样）。
+     */
+    private void restoreUserContent(Long userId) {
+        int restoredVideos = videoMapper.update(null, new LambdaUpdateWrapper<Video>()
+                .eq(Video::getUploaderId, userId)
+                .eq(Video::getHiddenBy, "BAN")
+                .set(Video::getIsHidden, 0)
+                .set(Video::getHiddenBy, null));
+        commentMapper.update(null, new LambdaUpdateWrapper<Comment>()
+                .eq(Comment::getUserId, userId)
+                .set(Comment::getHiddenByBan, 0));
+        danmakuMapper.update(null, new LambdaUpdateWrapper<Danmaku>()
+                .eq(Danmaku::getUserId, userId)
+                .set(Danmaku::getHiddenByBan, 0));
+        log.info("解封恢复：userId={} 恢复因封禁下架的视频 {} 条，并恢复其评论/弹幕", userId, restoredVideos);
     }
 
     /**
@@ -177,6 +229,7 @@ public class AdminService {
         }
         user.setIsBanned(0);
         userMapper.updateById(user);
+        restoreUserContent(userId);
         banStatusService.evict(userId);
     }
 
@@ -187,6 +240,9 @@ public class AdminService {
     public void deleteUser(Long userId) {
         userService.deleteUser(userId);
         banStatusService.evict(userId);
+        if (wsHandler != null) {
+            wsHandler.disconnectUser(userId);
+        }
     }
 
     /**
@@ -197,6 +253,16 @@ public class AdminService {
      * @param sortBy     排序字段："latest"（上传时间，默认）/ "views" / "likes" / "duration"，非法值回退到 latest
      */
     public Page<Video> listVideos(String keyword, String uploaderKeyword, Integer isHidden, String sortBy, int pageNum, int pageSize) {
+        return listVideos(keyword, uploaderKeyword, isHidden, null, sortBy, pageNum, pageSize);
+    }
+
+    /**
+     * 视频管理列表（支持审核状态筛选）。
+     *
+     * @param reviewStatus 审核状态筛选：null=全部，PENDING/APPROVED/REJECTED
+     */
+    public Page<Video> listVideos(String keyword, String uploaderKeyword, Integer isHidden,
+                                  String reviewStatus, String sortBy, int pageNum, int pageSize) {
         Page<Video> page = new Page<>(pageNum, pageSize);
         LambdaQueryWrapper<Video> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(Video::getIsDeleted, 0);
@@ -220,6 +286,10 @@ public class AdminService {
         if (isHidden != null) {
             wrapper.eq(Video::getIsHidden, isHidden);
         }
+        // 审核状态筛选：非法值直接忽略（白名单校验，避免任意字符串进 SQL）
+        if (com.videosite.common.ReviewStatus.isValid(reviewStatus)) {
+            wrapper.eq(Video::getReviewStatus, reviewStatus);
+        }
         applyVideoSort(wrapper, sortBy);
         videoMapper.selectPage(page, wrapper);
         // 批量填充上传者信息
@@ -236,6 +306,20 @@ public class AdminService {
                     v.setUploader(uploader);
                 }
             });
+            // 批量填充审核人用户名（审核痕迹，仅管理端列表需要）
+            List<Long> reviewerIds = records.stream()
+                    .map(Video::getReviewerId).filter(java.util.Objects::nonNull).distinct().toList();
+            if (!reviewerIds.isEmpty()) {
+                java.util.Map<Long, com.videosite.entity.Admin> reviewerMap = adminMapper
+                        .selectBatchIds(reviewerIds).stream()
+                        .collect(java.util.stream.Collectors.toMap(com.videosite.entity.Admin::getId, a -> a));
+                records.forEach(v -> {
+                    com.videosite.entity.Admin reviewer = reviewerMap.get(v.getReviewerId());
+                    if (reviewer != null) {
+                        v.setReviewerName(reviewer.getUsername());
+                    }
+                });
+            }
         }
         return page;
     }
@@ -308,6 +392,7 @@ public class AdminService {
             throw new IllegalArgumentException("视频不存在");
         }
         video.setIsHidden(1);
+        video.setHiddenBy("ADMIN");
         if (reason != null && !reason.trim().isEmpty()) {
             video.setHideReason(reason.trim());
         }
@@ -322,6 +407,9 @@ public class AdminService {
 
     /**
      * 上架视频（标记 is_hidden=0，恢复可见，同时清空下架原因）。
+     * <p>
+     * 因作者被封禁而自动下架的视频不允许单独上架——否则等于让被封禁用户的内容继续可见，
+     * 必须在「用户管理」里解封作者，由解封逻辑统一恢复。
      */
     @Transactional
     public void unhideVideo(Long videoId) {
@@ -329,11 +417,91 @@ public class AdminService {
         if (video == null || (video.getIsDeleted() != null && video.getIsDeleted() == 1)) {
             throw new IllegalArgumentException("视频不存在");
         }
+        if ("BAN".equals(video.getHiddenBy())) {
+            throw new IllegalArgumentException("该视频因作者被封禁而隐藏，请先在用户管理中解封作者，解封后会自动恢复");
+        }
         // 使用 UpdateWrapper 同时清空 hide_reason（updateById 无法将字段置 null）
         videoMapper.update(null, new LambdaUpdateWrapper<Video>()
                 .eq(Video::getId, videoId)
                 .set(Video::getIsHidden, 0)
-                .set(Video::getHideReason, null));
+                .set(Video::getHideReason, null)
+                .set(Video::getHiddenBy, null));
+    }
+
+    /**
+     * 审核通过：标记 APPROVED，清空驳回原因，通知作者视频已上线。
+     * <p>
+     * 审核通过不改变 is_hidden（下架中的视频仍保持下架，由管理员单独上架）。
+     */
+    @Transactional
+    @org.springframework.cache.annotation.CacheEvict(cacheNames = "recommendations", allEntries = true)
+    public void approveVideo(Long videoId, Long reviewerId) {
+        Video video = videoMapper.selectById(videoId);
+        if (video == null || (video.getIsDeleted() != null && video.getIsDeleted() == 1)) {
+            throw new IllegalArgumentException("视频不存在");
+        }
+        videoMapper.update(null, new LambdaUpdateWrapper<Video>()
+                .eq(Video::getId, videoId)
+                .set(Video::getReviewStatus, com.videosite.common.ReviewStatus.APPROVED)
+                .set(Video::getReviewReason, null)
+                .set(Video::getReviewerId, reviewerId)
+                .set(Video::getReviewedAt, java.time.LocalDateTime.now()));
+        notificationService.createAndPush(video.getUploaderId(), null, "video_approved",
+                videoId, "您上传的视频《" + video.getTitle() + "》已审核通过，现在可以被其他人看到了。");
+    }
+
+    /**
+     * 批量审核通过：只处理仍是 PENDING 的视频，跳过已删除/已审过的，返回实际通过数量。
+     */
+    @Transactional
+    @org.springframework.cache.annotation.CacheEvict(cacheNames = "recommendations", allEntries = true)
+    public int approveVideos(List<Long> videoIds, Long reviewerId) {
+        if (videoIds == null || videoIds.isEmpty()) {
+            return 0;
+        }
+        List<Video> videos = videoMapper.selectBatchIds(videoIds).stream()
+                .filter(v -> v.getIsDeleted() == null || v.getIsDeleted() == 0)
+                .filter(v -> com.videosite.common.ReviewStatus.PENDING.equals(v.getReviewStatus()))
+                .toList();
+        if (videos.isEmpty()) {
+            return 0;
+        }
+        List<Long> ids = videos.stream().map(Video::getId).toList();
+        videoMapper.update(null, new LambdaUpdateWrapper<Video>()
+                .in(Video::getId, ids)
+                .set(Video::getReviewStatus, com.videosite.common.ReviewStatus.APPROVED)
+                .set(Video::getReviewReason, null)
+                .set(Video::getReviewerId, reviewerId)
+                .set(Video::getReviewedAt, java.time.LocalDateTime.now()));
+        for (Video video : videos) {
+            notificationService.createAndPush(video.getUploaderId(), null, "video_approved",
+                    video.getId(), "您上传的视频《" + video.getTitle() + "》已审核通过，现在可以被其他人看到了。");
+        }
+        return ids.size();
+    }
+
+    /**
+     * 审核驳回：标记 REJECTED，保留驳回原因，通知作者。
+     */
+    @Transactional
+    @org.springframework.cache.annotation.CacheEvict(cacheNames = "recommendations", allEntries = true)
+    public void rejectVideo(Long videoId, String reason, Long reviewerId) {
+        Video video = videoMapper.selectById(videoId);
+        if (video == null || (video.getIsDeleted() != null && video.getIsDeleted() == 1)) {
+            throw new IllegalArgumentException("视频不存在");
+        }
+        String trimmed = reason == null ? "" : reason.trim();
+        if (trimmed.isEmpty()) {
+            throw new IllegalArgumentException("驳回原因不能为空");
+        }
+        videoMapper.update(null, new LambdaUpdateWrapper<Video>()
+                .eq(Video::getId, videoId)
+                .set(Video::getReviewStatus, com.videosite.common.ReviewStatus.REJECTED)
+                .set(Video::getReviewReason, trimmed)
+                .set(Video::getReviewerId, reviewerId)
+                .set(Video::getReviewedAt, java.time.LocalDateTime.now()));
+        notificationService.createAndPush(video.getUploaderId(), null, "video_rejected",
+                videoId, "您上传的视频《" + video.getTitle() + "》未通过审核，原因：" + trimmed);
     }
 
     /**

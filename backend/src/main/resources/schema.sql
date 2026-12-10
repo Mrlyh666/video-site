@@ -41,9 +41,21 @@ CREATE TABLE IF NOT EXISTS videos (
     is_deleted TINYINT DEFAULT 0 COMMENT '是否删除 0未删除 1已删除',
     is_hidden TINYINT DEFAULT 0 COMMENT '是否下架 0可见 1已下架（管理员操作，可恢复）',
     hide_reason VARCHAR(255) COMMENT '下架原因（管理员操作，上架后清空）',
+    hidden_by VARCHAR(16) COMMENT '下架来源：ADMIN 管理员手动下架 / BAN 因作者被封禁自动下架（解封后自动恢复）',
+    review_status VARCHAR(20) DEFAULT 'PENDING' COMMENT '审核状态 PENDING待审核 APPROVED已通过 REJECTED已驳回（历史视频迁移时回填为 APPROVED）',
+    review_reason VARCHAR(255) COMMENT '审核驳回原因（管理员操作）',
+    reviewer_id BIGINT COMMENT '审核人（管理员）ID，留存审核痕迹',
+    reviewed_at DATETIME COMMENT '审核时间',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    FOREIGN KEY (uploader_id) REFERENCES users(id)
+    FOREIGN KEY (uploader_id) REFERENCES users(id),
+    -- 首页排序维度（最新/最多播放/点赞最多/时长）需要索引，避免 ORDER BY 全表排序
+    KEY idx_videos_created (created_at),
+    KEY idx_videos_views (views),
+    KEY idx_videos_likes (likes),
+    KEY idx_videos_duration (duration),
+    -- 待审核队列筛选
+    KEY idx_videos_review (review_status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- 私信表
@@ -64,6 +76,7 @@ CREATE TABLE IF NOT EXISTS comments (
     video_id BIGINT NOT NULL,
     user_id BIGINT NOT NULL,
     content TEXT NOT NULL,
+    hidden_by_ban TINYINT DEFAULT 0 COMMENT '是否因作者被封禁而隐藏 0可见 1隐藏（解封后自动恢复）',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (video_id) REFERENCES videos(id) ON DELETE CASCADE,
     FOREIGN KEY (user_id) REFERENCES users(id)
@@ -78,6 +91,7 @@ CREATE TABLE IF NOT EXISTS danmaku (
     time_offset INT NOT NULL COMMENT '弹幕在视频中的时间偏移（毫秒）',
     type VARCHAR(20) DEFAULT 'scroll' COMMENT '弹幕类型：scroll滚动/top顶部/bottom底部',
     color VARCHAR(20) DEFAULT '#ffffff' COMMENT '弹幕颜色，十六进制',
+    hidden_by_ban TINYINT DEFAULT 0 COMMENT '是否因作者被封禁而隐藏 0可见 1隐藏（解封后自动恢复）',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (video_id) REFERENCES videos(id) ON DELETE CASCADE,
     FOREIGN KEY (user_id) REFERENCES users(id),

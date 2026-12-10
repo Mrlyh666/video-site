@@ -37,4 +37,7 @@ public class Danmaku {
     private String color;
 
     private LocalDateTime createdAt;
+
+    /** 是否因作者被封禁而隐藏：0/null=可见，1=隐藏（解封后自动恢复，不删数据） */
+    private Integer hiddenByBan;
 }

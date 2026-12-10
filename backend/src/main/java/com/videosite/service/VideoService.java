@@ -2,6 +2,7 @@ package com.videosite.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.videosite.common.ReviewStatus;
 import com.videosite.dto.CollectionResponse;
 import com.videosite.dto.RecommendResponse;
 import com.videosite.dto.VideoDetailResponse;
@@ -28,7 +29,10 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -101,6 +105,8 @@ public class VideoService {
         video.setUrl("/videos/" + relativePath);
         video.setUploaderId(uploaderId);
         video.setFileSize(Files.size(target));
+        // 预审核：新上传的视频先进入待审核，管理员通过前不出现在任何公开列表
+        video.setReviewStatus(ReviewStatus.PENDING);
         videoMapper.insert(video);
 
         // 4. 异步生成缩略图 + 时长（不阻塞上传响应，异常不影响上传结果）
@@ -134,63 +140,88 @@ public class VideoService {
      *
      * @param pageNum  页码（1-based）
      * @param pageSize 每页大小
-     * @param sortBy   排序字段："latest"（最新）或 "views"（播放量）
+     * @param sortBy   排序方式：latest（最新）/ views（最多播放）/ likes（点赞最多）/
+     *                 hot（累计热度）/ duration（时长最长）/ random（随机），未知值按 latest
      * @return Page<VideoListResponse>，包含上传者信息
      */
     public Page<VideoListResponse> getVideoList(int pageNum, int pageSize, String sortBy) {
         Page<Video> page = new Page<>(pageNum, pageSize);
         LambdaQueryWrapper<Video> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(Video::getIsDeleted, 0)
-               .eq(Video::getIsHidden, 0);
-        if ("views".equals(sortBy)) {
-            wrapper.orderByDesc(Video::getViews);
-        } else if ("random".equals(sortBy)) {
-            wrapper.last("ORDER BY RAND()");
-        } else {
-            wrapper.orderByDesc(Video::getCreatedAt);
+               .eq(Video::getIsHidden, 0)
+               .eq(Video::getReviewStatus, ReviewStatus.APPROVED);
+        switch (sortBy) {
+            case "views":
+                // 相同播放量之间用 id 兜底：MySQL 不保证同值顺序，翻页会重复/漏项
+                wrapper.orderByDesc(Video::getViews, Video::getId);
+                break;
+            case "likes":
+                wrapper.orderByDesc(Video::getLikes, Video::getId);
+                break;
+            case "hot":
+                // 累计热度 = 播放 + 点赞*10；没有浏览明细表，做不到"近期趋势"，别把它当成趋势榜
+                wrapper.last("ORDER BY (views + likes * 10) DESC, id DESC");
+                break;
+            case "duration":
+                wrapper.orderByDesc(Video::getDuration, Video::getId);
+                break;
+            case "random":
+                wrapper.last("ORDER BY RAND()");
+                return selectAndMap(page, wrapper, pageNum, pageSize);
+            default:
+                wrapper.orderByDesc(Video::getCreatedAt, Video::getId);
+                break;
         }
+        return selectAndMap(page, wrapper, pageNum, pageSize);
+    }
+
+    /** 执行分页查询并转换成响应对象 */
+    private Page<VideoListResponse> selectAndMap(Page<Video> page, LambdaQueryWrapper<Video> wrapper,
+                                                 int pageNum, int pageSize) {
         videoMapper.selectPage(page, wrapper);
-
-        List<VideoListResponse> records = new ArrayList<>();
-        for (Video video : page.getRecords()) {
-            User uploader = userMapper.selectById(video.getUploaderId());
-            VideoListResponse resp = new VideoListResponse();
-            resp.setId(video.getId());
-            resp.setTitle(video.getTitle());
-            resp.setDescription(video.getDescription());
-            resp.setThumbnail(video.getThumbnail());
-            resp.setUploaderId(video.getUploaderId());
-            resp.setUploaderName(uploader != null ? uploader.getUsername() : null);
-            resp.setUploaderAvatar(uploader != null ? uploader.getAvatar() : null);
-            resp.setViews(video.getViews());
-            resp.setLikes(video.getLikes());
-            resp.setDuration(video.getDuration());
-            resp.setCreatedAt(video.getCreatedAt());
-            records.add(resp);
-        }
-
         Page<VideoListResponse> result = new Page<>(pageNum, pageSize, page.getTotal());
-        result.setRecords(records);
+        result.setRecords(toResponseList(page.getRecords()));
         return result;
     }
 
     /**
-     * 获取视频详情，同时递增播放量。
+     * 获取视频详情（公开视角，同时递增播放量）。
      *
      * @param id 视频 ID
-     * @return VideoDetailResponse，视频不存在或已撤下时返回 null
+     * @return VideoDetailResponse，视频不存在、已撤下、已下架或未过审时返回 null
      */
     public VideoDetailResponse getVideoDetail(Long id) {
+        return getVideoDetail(id, null);
+    }
+
+    /**
+     * 获取视频详情。
+     * <p>
+     * 公开状态（审核通过 && 未下架）对所有人可见；作者本人可以额外看到自己的
+     * 待审核/已驳回/已下架视频（详情页会显示状态说明），此时不递增播放量。
+     *
+     * @param id       视频 ID
+     * @param viewerId 当前登录用户 ID，未登录传 null
+     * @return VideoDetailResponse，非作者访问不可见视频时返回 null
+     */
+    public VideoDetailResponse getVideoDetail(Long id, Long viewerId) {
         Video video = videoMapper.selectById(id);
-        // 视频不存在、已删除或已下架
-        if (video == null || (video.getIsDeleted() != null && video.getIsDeleted() == 1)
-                || (video.getIsHidden() != null && video.getIsHidden() == 1)) {
+        // 视频不存在或已撤下（@TableLogic 已过滤）
+        if (video == null || (video.getIsDeleted() != null && video.getIsDeleted() == 1)) {
+            return null;
+        }
+        boolean owner = viewerId != null && viewerId.equals(video.getUploaderId());
+        boolean visible = ReviewStatus.isPublic(video.getReviewStatus())
+                && (video.getIsHidden() == null || video.getIsHidden() == 0);
+        if (!visible && !owner) {
             return null;
         }
 
-        // Increment views
-        video.setViews(video.getViews() + 1);
-        videoMapper.updateById(video);
+        // 只有正常公开的视频才计入播放量，作者预览自己的待审/下架视频不刷播放
+        if (visible) {
+            video.setViews(video.getViews() + 1);
+            videoMapper.updateById(video);
+        }
 
         User uploader = userMapper.selectById(video.getUploaderId());
 
@@ -208,6 +239,11 @@ public class VideoService {
         resp.setDuration(video.getDuration());
         resp.setFileSize(video.getFileSize());
         resp.setCreatedAt(video.getCreatedAt());
+        // 审核/下架状态：前端据此前显示"审核中/已驳回/已下架"提示并隐藏播放器
+        resp.setReviewStatus(video.getReviewStatus());
+        resp.setReviewReason(video.getReviewReason());
+        resp.setIsHidden(video.getIsHidden());
+        resp.setHideReason(video.getHideReason());
         // 查询所属合集（用于播放器页"本视频属于X合集"入口）
         CollectionResponse collection = collectionService.getVideoCollection(video.getId());
         if (collection != null) {
@@ -218,17 +254,48 @@ public class VideoService {
     }
 
     /**
-     * 获取视频流资源用于播放。
+     * 作者对「已驳回」的视频重新提交审核：REJECTED → PENDING，清空驳回原因。
+     * <p>
+     * 只有视频作者本人、且视频处于已驳回状态时才能重新提交；待审核/已通过的调用会被拒绝，
+     * 避免把已公开的视频打回审核。
      *
      * @param videoId 视频 ID
-     * @return 视频文件的 FileSystemResource，未找到或已撤下返回 null
+     * @param userId  当前登录用户 ID
+     */
+    @org.springframework.transaction.annotation.Transactional
+    public void resubmitVideo(Long videoId, Long userId) {
+        Video video = videoMapper.selectById(videoId);
+        if (video == null || (video.getIsDeleted() != null && video.getIsDeleted() == 1)) {
+            throw new IllegalArgumentException("视频不存在");
+        }
+        if (userId == null || !userId.equals(video.getUploaderId())) {
+            throw new IllegalArgumentException("只有视频作者本人可以重新提交审核");
+        }
+        if (!ReviewStatus.REJECTED.equals(video.getReviewStatus())) {
+            throw new IllegalArgumentException("只有被驳回的视频才能重新提交审核");
+        }
+        videoMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<Video>()
+                .eq(Video::getId, videoId)
+                .set(Video::getReviewStatus, ReviewStatus.PENDING)
+                .set(Video::getReviewReason, null));
+    }
+
+    /**
+     * 获取视频流资源用于播放。
+     * <p>
+     * 只对审核通过且未下架的视频开放：视频流地址是裸 URL（&lt;video src&gt; 不带 Authorization 头），
+     * 无法在这里区分作者和访客。待审核/已驳回的视频要预览，走内部预览方法 + 预览凭证（见 PreviewTicketService）。
+     *
+     * @param videoId 视频 ID
+     * @return 视频文件的 FileSystemResource，未找到、已撤下、已下架或未过审返回 null
      */
     public Resource getVideoStreamResource(Long videoId) {
         Video video = videoMapper.selectById(videoId);
-        // 视频不存在、已删除、已下架或无文件名
+        // 视频不存在、已删除、已下架、未过审或无文件名
         if (video == null || video.getFilename() == null
                 || (video.getIsDeleted() != null && video.getIsDeleted() == 1)
-                || (video.getIsHidden() != null && video.getIsHidden() == 1)) {
+                || (video.getIsHidden() != null && video.getIsHidden() == 1)
+                || !ReviewStatus.isPublic(video.getReviewStatus())) {
             return null;
         }
         Path filePath = Paths.get(uploadPath, video.getFilename());
@@ -239,60 +306,80 @@ public class VideoService {
     }
 
     /**
-     * Search videos by title keyword using LIKE query.
-     * Escapes LIKE wildcards (%, _) to prevent injection.
-     * Returns empty page for blank keywords (no database query).
+     * 获取视频流资源用于「内部预览」：凭预览凭证（ticket）调用，忽略审核状态与上下架状态。
+     * <p>
+     * 只给管理员审核、作者自检使用。凭证由 {@link PreviewTicketService} 签发并在
+     * VideoController 里校验，这个入口自身不对外暴露。
      *
-     * @param keyword  search keyword
-     * @param pageNum  page number (1-based)
-     * @param pageSize page size
-     * @return Page<VideoListResponse> with matching videos, or empty page for blank keyword
+     * @param videoId 视频 ID
+     * @return 视频文件的 FileSystemResource，视频不存在/已删除/文件缺失返回 null
      */
-    public Page<VideoListResponse> searchVideos(String keyword, int pageNum, int pageSize) {
+    public Resource getVideoStreamResourceForPreview(Long videoId) {
+        Video video = videoMapper.selectById(videoId);
+        if (video == null || video.getFilename() == null
+                || (video.getIsDeleted() != null && video.getIsDeleted() == 1)) {
+            return null;
+        }
+        Path filePath = Paths.get(uploadPath, video.getFilename());
+        if (!Files.exists(filePath)) {
+            return null;
+        }
+        return new FileSystemResource(filePath);
+    }
+
+    /**
+     * 关键词搜索：标题或描述 LIKE 匹配，支持三种排序。
+     * <p>
+     * sortBy = relevance（综合，标题命中优先）/ latest（最新发布）/ views（最多播放）。
+     * 匹配条件与 LIKE 通配符转义规则和视频列表保持一致。
+     *
+     * @param keyword  搜索关键词
+     * @param pageNum  页码（1-based）
+     * @param pageSize 每页大小
+     * @param sortBy   排序方式，空或未知时按综合排序
+     * @return Page<VideoListResponse>，空关键词直接返回空页（不查库）
+     */
+    public Page<VideoListResponse> searchVideos(String keyword, int pageNum, int pageSize, String sortBy) {
         // 空关键词直接返回空结果，不查数据库
         if (keyword == null || keyword.trim().isEmpty()) {
             return new Page<>(pageNum, pageSize, 0);
         }
 
-        // 转义 LIKE 通配符：MySQL 默认 LIKE 转义符为 \
-        // 先转义反斜杠本身，再转义 % 和 _
-        String escaped = keyword.trim()
-                .replace("\\", "\\\\")
-                .replace("%", "\\%")
-                .replace("_", "\\_");
-
+        String escaped = escapeLikePattern(keyword.trim());
         Page<Video> page = new Page<>(pageNum, pageSize);
-        LambdaQueryWrapper<Video> wrapper = new LambdaQueryWrapper<>();
-        // 第十二章增强：标题 OR 描述匹配（description 为 NULL 时 LIKE 返回 NULL，不误判）
-        // 第十三章增强：排除已撤下视频
-        wrapper.and(w -> w.like(Video::getTitle, escaped).or().like(Video::getDescription, escaped))
-               .eq(Video::getIsDeleted, 0)
-               .eq(Video::getIsHidden, 0)
-               .orderByDesc(Video::getCreatedAt);
-        videoMapper.selectPage(page, wrapper);
 
-        // 复用 getVideoList 中的 uploader 填充逻辑
-        List<VideoListResponse> records = new ArrayList<>();
-        for (Video video : page.getRecords()) {
-            User uploader = userMapper.selectById(video.getUploaderId());
-            VideoListResponse resp = new VideoListResponse();
-            resp.setId(video.getId());
-            resp.setTitle(video.getTitle());
-            resp.setDescription(video.getDescription());
-            resp.setThumbnail(video.getThumbnail());
-            resp.setUploaderId(video.getUploaderId());
-            resp.setUploaderName(uploader != null ? uploader.getUsername() : null);
-            resp.setUploaderAvatar(uploader != null ? uploader.getAvatar() : null);
-            resp.setViews(video.getViews());
-            resp.setLikes(video.getLikes());
-            resp.setDuration(video.getDuration());
-            resp.setCreatedAt(video.getCreatedAt());
-            records.add(resp);
+        if ("latest".equals(sortBy)) {
+            videoMapper.selectPage(page, buildSearchWrapper(escaped).orderByDesc(Video::getCreatedAt));
+        } else if ("views".equals(sortBy)) {
+            videoMapper.selectPage(page, buildSearchWrapper(escaped)
+                    .orderByDesc(Video::getViews)
+                    .orderByDesc(Video::getCreatedAt));
+        } else {
+            // 综合：标题命中排在前面，交给自定义 SQL 的 ORDER BY CASE WHEN
+            videoMapper.searchByRelevance(page, "%" + escaped + "%");
         }
 
         Page<VideoListResponse> result = new Page<>(pageNum, pageSize, page.getTotal());
-        result.setRecords(records);
+        result.setRecords(toResponseList(page.getRecords()));
         return result;
+    }
+
+    /** 搜索的基础条件：标题或描述 LIKE 匹配，且排除已删除、已下架视频。 */
+    private LambdaQueryWrapper<Video> buildSearchWrapper(String escapedKeyword) {
+        LambdaQueryWrapper<Video> wrapper = new LambdaQueryWrapper<>();
+        // description 为 NULL 时 LIKE 返回 NULL，不会误判命中
+        wrapper.and(w -> w.like(Video::getTitle, escapedKeyword).or().like(Video::getDescription, escapedKeyword))
+               .eq(Video::getIsDeleted, 0)
+               .eq(Video::getIsHidden, 0)
+               .eq(Video::getReviewStatus, ReviewStatus.APPROVED);
+        return wrapper;
+    }
+
+    /** 转义 LIKE 通配符：MySQL 默认转义符为 \，先转义反斜杠本身，再转义 % 和 _。 */
+    private String escapeLikePattern(String keyword) {
+        return keyword.replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
     }
 
     /**
@@ -310,6 +397,7 @@ public class VideoService {
         LambdaQueryWrapper<Video> hotWrapper = new LambdaQueryWrapper<>();
         hotWrapper.eq(Video::getIsDeleted, 0)
                   .eq(Video::getIsHidden, 0)
+                  .eq(Video::getReviewStatus, ReviewStatus.APPROVED)
                   .orderByDesc(Video::getViews);
         videoMapper.selectPage(hotPage, hotWrapper);
 
@@ -318,6 +406,7 @@ public class VideoService {
         LambdaQueryWrapper<Video> latestWrapper = new LambdaQueryWrapper<>();
         latestWrapper.eq(Video::getIsDeleted, 0)
                      .eq(Video::getIsHidden, 0)
+                     .eq(Video::getReviewStatus, ReviewStatus.APPROVED)
                      .orderByDesc(Video::getCreatedAt);
         videoMapper.selectPage(latestPage, latestWrapper);
 
@@ -329,12 +418,32 @@ public class VideoService {
 
     /**
      * Convert Video entities to VideoListResponse with uploader info.
-     * Extracted for reuse across getVideoList, searchVideos, and getRecommendations.
+     * 上传者一次性批量查出（selectBatchIds），避免每条视频再查一次用户的 N+1。
      */
     private List<VideoListResponse> toResponseList(List<Video> videos) {
         List<VideoListResponse> records = new ArrayList<>();
+        if (videos == null || videos.isEmpty()) {
+            return records;
+        }
+
+        Set<Long> uploaderIds = new HashSet<>();
         for (Video video : videos) {
-            User uploader = userMapper.selectById(video.getUploaderId());
+            if (video.getUploaderId() != null) {
+                uploaderIds.add(video.getUploaderId());
+            }
+        }
+        Map<Long, User> uploaderMap = new HashMap<>();
+        if (!uploaderIds.isEmpty()) {
+            List<User> uploaders = userMapper.selectBatchIds(uploaderIds);
+            if (uploaders != null) {
+                for (User user : uploaders) {
+                    uploaderMap.put(user.getId(), user);
+                }
+            }
+        }
+
+        for (Video video : videos) {
+            User uploader = uploaderMap.get(video.getUploaderId());
             VideoListResponse resp = new VideoListResponse();
             resp.setId(video.getId());
             resp.setTitle(video.getTitle());
@@ -347,26 +456,52 @@ public class VideoService {
             resp.setLikes(video.getLikes());
             resp.setDuration(video.getDuration());
             resp.setCreatedAt(video.getCreatedAt());
+            // 审核/下架状态：作者主页需要据此显示"审核中/已驳回/已下架"标签，其他人的列表永远是 APPROVED
+            resp.setReviewStatus(video.getReviewStatus());
+            resp.setIsHidden(video.getIsHidden());
             records.add(resp);
         }
         return records;
     }
 
     /**
-     * 获取某上传者的视频列表（分页）。
+     * 获取某上传者的视频列表（公开视角：仅审核通过且未下架）。
      *
-     * @param uploaderId  上传者 ID
-     * @param pageNum     页码（1-based）
-     * @param pageSize    每页大小
+     * @param uploaderId 上传者 ID
+     * @param pageNum    页码（1-based）
+     * @param pageSize   每页大小
      * @return Page<VideoListResponse>，包含上传者信息
      */
     public Page<VideoListResponse> getVideosByUploaderId(Long uploaderId, int pageNum, int pageSize) {
+        return getVideosByUploaderId(uploaderId, null, pageNum, pageSize);
+    }
+
+    /**
+     * 获取某上传者的视频列表。
+     * <p>
+     * 作者本人查看自己的主页时会额外的待审核/已驳回/已下架视频一并返回（带状态标签）；
+     * 其他人只能看到审核通过且未下架的视频。
+     *
+     * @param uploaderId 上传者 ID
+     * @param viewerId   当前登录用户 ID，未登录传 null
+     * @param pageNum    页码（1-based）
+     * @param pageSize   每页大小
+     * @return Page<VideoListResponse>，包含上传者信息
+     */
+    public Page<VideoListResponse> getVideosByUploaderId(Long uploaderId, Long viewerId, int pageNum, int pageSize) {
+        boolean owner = viewerId != null && viewerId.equals(uploaderId);
         Page<Video> page = new Page<>(pageNum, pageSize);
         LambdaQueryWrapper<Video> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(Video::getUploaderId, uploaderId)
-               .eq(Video::getIsDeleted, 0)
-               .eq(Video::getIsHidden, 0)
-               .orderByDesc(Video::getCreatedAt);
+               .eq(Video::getIsDeleted, 0);
+        if (owner) {
+            // 作者看全部状态
+            wrapper.orderByDesc(Video::getCreatedAt);
+        } else {
+            wrapper.eq(Video::getIsHidden, 0)
+                   .eq(Video::getReviewStatus, ReviewStatus.APPROVED)
+                   .orderByDesc(Video::getCreatedAt);
+        }
         videoMapper.selectPage(page, wrapper);
 
         List<VideoListResponse> records = toResponseList(page.getRecords());

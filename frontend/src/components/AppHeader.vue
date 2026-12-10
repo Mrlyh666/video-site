@@ -1,5 +1,5 @@
 <template>
-  <header class="yt-header">
+  <header class="yt-header" @keydown.esc="collapseSearch">
     <div class="header-left">
       <!-- 汉堡菜单按钮 - 控制侧边栏展开/收起 -->
       <button class="yt-icon-btn" @click="$emit('toggle-sidebar')" aria-label="菜单">
@@ -17,19 +17,31 @@
       </div>
     </div>
 
-    <!-- 搜索栏 - YouTube 风格圆角搜索框 -->
-    <div class="header-center">
+    <!-- 搜索栏 - YouTube 风格圆角搜索框（≤400px 时收成一个图标，点开覆盖 header） -->
+    <div class="header-center" :class="{ 'is-expanded': searchExpanded }">
+      <button class="yt-icon-btn search-toggle" @click="expandSearch" aria-label="搜索">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M20.87 20.17l-5.59-5.59C16.35 13.35 17 11.75 17 10c0-3.87-3.13-7-7-7s-7 3.13-7 7 3.13 7 7 7c1.75 0 3.35-.65 4.58-1.71l5.59 5.59.7-.71zM10 16c-3.31 0-6-2.69-6-6s2.69-6 6-6 6 2.69 6 6-2.69 6-6 6z"/>
+        </svg>
+      </button>
       <div class="yt-search-container">
         <input
+          ref="searchInput"
           v-model="searchQuery"
           type="text"
           class="yt-search-input"
           placeholder="搜索"
+          maxlength="100"
           @keyup.enter="handleSearch"
         />
         <button class="yt-search-btn" @click="handleSearch" aria-label="搜索">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
             <path d="M20.87 20.17l-5.59-5.59C16.35 13.35 17 11.75 17 10c0-3.87-3.13-7-7-7s-7 3.13-7 7 3.13 7 7 7c1.75 0 3.35-.65 4.58-1.71l5.59 5.59.7-.71zM10 16c-3.31 0-6-2.69-6-6s2.69-6 6-6 6 2.69 6 6-2.69 6-6 6z"/>
+          </svg>
+        </button>
+        <button class="yt-icon-btn search-close" @click="collapseSearch" aria-label="关闭搜索">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/>
           </svg>
         </button>
       </div>
@@ -46,13 +58,14 @@
           <span class="create-text">投稿</span>
         </button>
         <!-- 通知铃铛 -->
-        <el-badge :value="wsStore.unreadCount" :hidden="wsStore.unreadCount === 0" class="notif-badge">
-          <button class="yt-icon-btn" @click="$emit('navigate', '/notifications')" aria-label="通知">
+        <button class="yt-icon-btn notif-btn" @click="$emit('navigate', '/notifications')" aria-label="通知">
+          <span class="yt-icon-wrapper">
             <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
               <path d="M12 22c1.1 0 2-.9 2-2h-4c0 1.1.89 2 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z"/>
             </svg>
-          </button>
-        </el-badge>
+            <span v-if="wsStore.unreadCount > 0" class="yt-badge">{{ wsStore.unreadCount > 99 ? '99+' : wsStore.unreadCount }}</span>
+          </span>
+        </button>
         <!-- 用户头像 -->
         <el-avatar :size="32" :src="userStore.avatar || undefined" class="yt-avatar" @click="$emit('navigate', `/user/${userStore.userId}`)">
           {{ userStore.username.charAt(0).toUpperCase() }}
@@ -73,11 +86,12 @@
 </template>
 
 <script setup>
-import { ref, watch } from 'vue'
+import { ref, watch, nextTick, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '../stores/user'
 import { useWsStore } from '../stores/ws'
+import request from '../api/request'
 
 defineEmits(['toggle-sidebar', 'navigate'])
 
@@ -87,18 +101,49 @@ const userStore = useUserStore()
 const wsStore = useWsStore()
 const searchQuery = ref('')
 
-// 同步搜索框与路由参数（搜索页时显示当前关键词）
-watch(() => route.query.keyword, (kw) => {
-  if (kw && route.name === 'Search') {
-    searchQuery.value = kw
+// ≤400px 时搜索框收成一个图标，点开以悬浮层铺满 header
+const searchExpanded = ref(false)
+const searchInput = ref(null)
+
+function expandSearch() {
+  searchExpanded.value = true
+  nextTick(() => searchInput.value?.focus())
+}
+
+function collapseSearch() {
+  searchExpanded.value = false
+}
+
+// 路由变化后收起悬浮搜索层（点视频、点侧边栏都算）
+watch(() => route.fullPath, () => {
+  searchExpanded.value = false
+})
+
+// 同步搜索框与路由参数：搜索页显示当前关键词；关键词被清空时同步清空，避免残留旧词
+watch(() => [route.name, route.query.keyword], ([name, kw]) => {
+  if (name === 'Search') {
+    searchQuery.value = kw ? String(kw) : ''
   }
 }, { immediate: true })
 
 function handleSearch() {
   const kw = searchQuery.value.trim()
   if (!kw) return
+  searchExpanded.value = false
   router.push({ path: '/search', query: { keyword: kw } })
 }
+
+// 头像可能是在别的会话里换的：挂载时拉一次自己的资料，与后端对齐
+onMounted(async () => {
+  if (!userStore.isLoggedIn || !userStore.userId) return
+  try {
+    const res = await request.get(`/users/${userStore.userId}`)
+    const avatar = res.data?.avatar || ''
+    if (avatar !== userStore.avatar) userStore.updateAvatar(avatar)
+  } catch (e) {
+    // 拉不到就沿用本地缓存，不打扰用户
+  }
+})
 
 function handleLogout() {
   wsStore.disconnect()
@@ -113,7 +158,7 @@ function handleLogout() {
   position: sticky;
   top: 0;
   z-index: 100;
-  height: 56px;
+  height: var(--yt-header-height, 56px);
   background: #0f0f0f;
   display: flex;
   align-items: center;
@@ -162,10 +207,23 @@ function handleLogout() {
 .yt-icon-btn:hover {
   background: rgba(255, 255, 255, 0.1);
 }
+.yt-icon-btn:focus-visible,
+.yt-text-btn:focus-visible,
+.yt-pill-btn:focus-visible {
+  outline: 2px solid #3ea6ff;
+  outline-offset: 2px;
+}
+
+/* 小屏搜索入口（默认隐藏，≤400px 才出现） */
+.search-toggle,
+.search-close {
+  display: none;
+}
 
 /* 搜索栏 */
 .header-center {
   flex: 1;
+  min-width: 0; /* 允许收缩，否则搜索框的内禀最小宽度会把右侧按钮顶出屏幕 */
   display: flex;
   justify-content: center;
   max-width: 728px;
@@ -178,6 +236,7 @@ function handleLogout() {
 }
 .yt-search-input {
   flex: 1;
+  min-width: 0; /* input 默认按 size=20 字符算最小宽度，不置 0 则无法压缩 */
   height: 40px;
   padding: 0 16px 0 16px;
   border: 1px solid #303030;
@@ -191,6 +250,7 @@ function handleLogout() {
 }
 .yt-search-input:focus {
   border-color: #3ea6ff;
+  box-shadow: 0 0 0 2px rgba(62, 166, 255, 0.35); /* 键盘聚焦时也能看见焦点 */
 }
 .yt-search-input::placeholder {
   color: #888;
@@ -218,6 +278,7 @@ function handleLogout() {
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
+  margin-left: auto; /* 搜索框被隐藏（≤400）时仍贴住右边，不会挤在 logo 后面 */
 }
 
 /* 投稿按钮 */
@@ -232,13 +293,9 @@ function handleLogout() {
   white-space: nowrap;
 }
 
-/* 通知徽标 */
-.notif-badge :deep(.el-badge__content) {
-  background: #FF0000;
-  border: none;
-}
-.notif-badge :deep(.el-badge__content) {
-  z-index: 1;
+/* 通知徽标（.yt-badge 定义在 styles/theme.css，与侧边栏共用） */
+.notif-btn {
+  overflow: visible;
 }
 
 /* 用户头像 */
@@ -291,20 +348,31 @@ function handleLogout() {
 
 /* 响应式 */
 @media (max-width: 640px) {
+  .yt-header {
+    padding: 0 8px;
+    gap: 8px;
+  }
+  .header-left {
+    gap: 4px;
+  }
   .create-text {
     display: none;
+  }
+  .create-btn {
+    width: 40px;
+    justify-content: center;
   }
   .header-center {
     max-width: none;
   }
   .yt-search-input {
-    height: 36px;
-    font-size: 14px;
+    height: 40px;
+    font-size: 16px; /* 小于 16px 时 iOS 聚焦输入框会自动放大整页 */
     padding: 0 12px;
   }
   .yt-search-btn {
-    width: 48px;
-    height: 36px;
+    width: 44px;
+    height: 40px;
   }
   .logo-text {
     font-size: 16px;
@@ -313,9 +381,47 @@ function handleLogout() {
     display: none;
   }
 }
+@media (max-width: 480px) {
+  .logo-text {
+    display: none; /* 只留 logo 图标，把宽度让给搜索框 */
+  }
+}
 @media (max-width: 400px) {
+  /* 窄屏不再直接隐藏搜索：收成一个图标，点开铺满 header 的悬浮层 */
   .header-center {
+    flex: 0 0 auto;
+    margin-left: auto;
+    justify-content: flex-end;
+  }
+  .search-toggle {
+    display: flex;
+  }
+  .header-center .yt-search-container {
     display: none;
+  }
+  .header-center.is-expanded {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 5;
+    height: var(--yt-header-height, 56px);
+    padding: 0 8px;
+    gap: 4px;
+    margin: 0;
+    max-width: none;
+    background: #0f0f0f;
+    justify-content: center;
+  }
+  .header-center.is-expanded .search-toggle {
+    display: none;
+  }
+  .header-center.is-expanded .yt-search-container {
+    display: flex;
+  }
+  .header-center.is-expanded .search-close {
+    display: flex;
+    flex-shrink: 0;
   }
 }
 </style>

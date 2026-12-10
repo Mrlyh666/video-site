@@ -61,6 +61,11 @@ class CommentServiceTest {
             return 1;
         });
         when(userMapper.selectById(1L)).thenReturn(commenter);
+        // 视频存在且公开（审核通过是 NULL 兼容值），才能评论
+        Video video = new Video();
+        video.setId(1L);
+        video.setUploaderId(1L);
+        when(videoMapper.selectById(1L)).thenReturn(video);
 
         CommentResponse response = commentService.addComment(request, 1L);
 
@@ -134,14 +139,39 @@ class CommentServiceTest {
         request.setVideoId(999L);
         request.setContent("Test comment");
 
-        when(commentMapper.insert(any(Comment.class))).thenAnswer(invocation -> {
-            Comment c = invocation.getArgument(0);
-            c.setId(1L);
-            return 0; // insert failed, video doesn't exist
-        });
+        // 视频查不到 → 在入库前就被拒绝（不再依赖外键失败兜底）
+        assertThrows(IllegalArgumentException.class,
+                () -> commentService.addComment(request, 1L));
+        verify(commentMapper, never()).insert(any(Comment.class));
+    }
+
+    @Test
+    @DisplayName("addComment rejects comment on hidden or pending-review video")
+    void test_addComment_rejectsUnavailableVideo() {
+        CommentRequest request = new CommentRequest();
+        request.setVideoId(1L);
+        request.setContent("Test comment");
+
+        Video hidden = new Video();
+        hidden.setId(1L);
+        hidden.setUploaderId(9L);
+        hidden.setIsHidden(1);
+        when(videoMapper.selectById(1L)).thenReturn(hidden);
 
         assertThrows(IllegalArgumentException.class,
                 () -> commentService.addComment(request, 1L));
+        verify(commentMapper, never()).insert(any(Comment.class));
+
+        Video pending = new Video();
+        pending.setId(1L);
+        pending.setUploaderId(9L);
+        pending.setIsHidden(0);
+        pending.setReviewStatus("PENDING");
+        when(videoMapper.selectById(1L)).thenReturn(pending);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> commentService.addComment(request, 1L));
+        verify(commentMapper, never()).insert(any(Comment.class));
     }
 
     @Test

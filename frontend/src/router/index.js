@@ -46,7 +46,7 @@ const routes = [
     component: () => import('../views/Search.vue')
   },
   {
-    path: '/messages',
+    path: '/messages/:userId?',
     name: 'Messages',
     component: () => import('../views/Messages.vue'),
     meta: { requiresAuth: true }

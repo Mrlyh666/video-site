@@ -44,10 +44,14 @@ public class DanmakuService {
      * @throws IllegalArgumentException 视频不存在或内容为空
      */
     public DanmakuResponse sendDanmaku(DanmakuRequest request, Long userId) {
-        // 1. 校验视频存在
+        // 1. 校验视频可发弹幕：不存在、已删除、已下架、未过审的视频都不接受
         Video video = videoMapper.selectById(request.getVideoId());
         if (video == null) {
             throw new IllegalArgumentException("视频不存在");
+        }
+        if ((video.getIsHidden() != null && video.getIsHidden() == 1)
+                || !com.videosite.common.ReviewStatus.isPublic(video.getReviewStatus())) {
+            throw new IllegalArgumentException("视频已下架或未通过审核，无法发送弹幕");
         }
 
         // 2. 填充默认值
@@ -84,6 +88,8 @@ public class DanmakuService {
     public List<DanmakuResponse> getDanmakuByVideo(Long videoId) {
         LambdaQueryWrapper<Danmaku> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(Danmaku::getVideoId, videoId)
+               // 因作者被封禁而隐藏的弹幕（hidden_by_ban=1）不展示
+               .ne(Danmaku::getHiddenByBan, 1)
                .orderByAsc(Danmaku::getTimeOffset);
         List<Danmaku> danmakus = danmakuMapper.selectList(wrapper);
 

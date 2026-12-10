@@ -2,10 +2,10 @@ import request from './request'
 
 // ===== 搜索（第十二章：搜索增强） =====
 
-// 搜索视频（标题 + 描述）
-export function searchVideos(keyword, pageNum, pageSize) {
+// 搜索视频（标题 + 描述），sortBy: relevance | latest | views
+export function searchVideos(keyword, pageNum, pageSize, sortBy = 'relevance') {
   return request.get('/videos/search', {
-    params: { keyword, pageNum, pageSize }
+    params: { keyword, pageNum, pageSize, sortBy }
   })
 }
 

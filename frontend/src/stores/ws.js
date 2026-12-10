@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from './user'
 import { getUnreadNotifications } from '../api/notification'
+import request from '../api/request'
 
 /**
  * 全局 WebSocket 连接（第十三章：WebSocket实时私信+消息通知推送）。
@@ -24,6 +25,11 @@ export const useWsStore = defineStore('ws', () => {
 
   // 未读通知数（导航栏徽标）
   const unreadCount = ref(0)
+
+  // 私信未读总数（侧边栏"私信"角标）。
+  // 以前侧边栏各自 fetch 一份，读完会话后没人再刷新，角标就一直挂着；
+  // 现在放 store 里当唯一数据源，谁读了消息谁调 refreshMessagesUnread()。
+  const messagesUnread = ref(0)
 
   // 私信监听器：Messages 页面注册回调以实时刷新对话
   const chatListeners = new Set()
@@ -73,6 +79,8 @@ export const useWsStore = defineStore('ws', () => {
         if (msg.type === 'chat' && msg.data) {
           // 实时私信：通知监听者（Messages 页面）
           notifyChat(msg.data)
+          // 同步刷新私信未读数（当前没打开该会话时，角标要能亮起来）
+          refreshMessagesUnread()
         } else if (msg.type === 'notification' && msg.data) {
           // 消息通知：更新未读数 + 弹 toast
           unreadCount.value++
@@ -140,8 +148,24 @@ export const useWsStore = defineStore('ws', () => {
     }
   }
 
+  // 刷新私信未读总数（读消息、收到消息后调用）
+  async function refreshMessagesUnread() {
+    if (!userStore.isLoggedIn) {
+      messagesUnread.value = 0
+      return
+    }
+    try {
+      const res = await request.get('/messages/unread')
+      messagesUnread.value = res.data || 0
+    } catch (e) {
+      // ignore
+    }
+  }
+
   return {
     unreadCount,
+    messagesUnread,
+    refreshMessagesUnread,
     connect,
     disconnect,
     onChatMessage,

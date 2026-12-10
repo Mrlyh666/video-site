@@ -65,7 +65,15 @@ const pageNum = ref(1)
 const pageSize = 20
 
 function actionText(type) {
-  const map = { like: '赞了你的视频', collect: '收藏了你的视频', follow: '关注了你', comment: '评论了你的视频' }
+  const map = {
+    like: '赞了你的视频',
+    collect: '收藏了你的视频',
+    follow: '关注了你',
+    comment: '评论了你的视频',
+    video_hidden: '下架了你的视频',
+    video_approved: '视频审核通过',
+    video_rejected: '视频未通过审核'
+  }
   return map[type] || '与你互动'
 }
 
@@ -80,13 +88,23 @@ function formatTime(createdAt) {
   return `${date.getMonth() + 1}月${date.getDate()}日`
 }
 
+async function fetchUnreadCount() {
+  try {
+    const res = await notifApi.getUnreadNotifications()
+    unread.value = Number(res.data) || 0
+  } catch (e) {
+    // 角标失败不影响列表
+  }
+}
+
 async function fetchNotifications() {
   loading.value = true
   try {
     const res = await notifApi.getNotifications(pageNum.value, pageSize)
     notifications.value = res.data.records || []
     total.value = res.data.total || 0
-    unread.value = notifications.value.filter(n => n.isRead === 0).length
+    // 未读数用服务端统计（全表），不再只数当前页
+    await fetchUnreadCount()
     wsStore.refreshUnread()
   } catch (e) {
     ElMessage.error('加载通知失败')
@@ -99,7 +117,7 @@ async function openNotification(n) {
   if (n.isRead === 0) {
     await notifApi.markNotificationRead(n.id)
     n.isRead = 1
-    unread.value = notifications.value.filter(x => x.isRead === 0).length
+    await fetchUnreadCount()
     wsStore.unreadCount = Math.max(0, wsStore.unreadCount - 1)
   }
   if (n.videoId && n.type !== 'follow') {

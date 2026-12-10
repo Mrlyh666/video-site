@@ -1,6 +1,7 @@
 package com.videosite.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.videosite.common.ReviewStatus;
 import com.videosite.dto.CommentRequest;
 import com.videosite.dto.CommentResponse;
 import com.videosite.entity.Comment;
@@ -39,6 +40,16 @@ public class CommentService {
      * @throws IllegalArgumentException if video doesn't exist (insert fails)
      */
     public CommentResponse addComment(CommentRequest request, Long userId) {
+        // 先校验视频可评论：不存在、已删除、已下架、未过审的视频都不接受新评论
+        Video video = videoMapper.selectById(request.getVideoId());
+        if (video == null) {
+            throw new IllegalArgumentException("视频不存在");
+        }
+        if ((video.getIsHidden() != null && video.getIsHidden() == 1)
+                || !ReviewStatus.isPublic(video.getReviewStatus())) {
+            throw new IllegalArgumentException("视频已下架或未通过审核，无法评论");
+        }
+
         Comment comment = new Comment();
         comment.setVideoId(request.getVideoId());
         comment.setUserId(userId);
@@ -50,8 +61,7 @@ public class CommentService {
         }
 
         // 通知视频上传者（第十三章：评论通知）
-        Video video = videoMapper.selectById(request.getVideoId());
-        if (video != null && video.getUploaderId() != null && !video.getUploaderId().equals(userId)) {
+        if (video.getUploaderId() != null && !video.getUploaderId().equals(userId)) {
             String summary = request.getContent() != null && request.getContent().length() > 50
                     ? request.getContent().substring(0, 50) + "..."
                     : request.getContent();
@@ -81,6 +91,8 @@ public class CommentService {
     public List<CommentResponse> getCommentsByVideo(Long videoId) {
         LambdaQueryWrapper<Comment> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(Comment::getVideoId, videoId)
+               // 因作者被封禁而隐藏的评论（hidden_by_ban=1）不对观众展示
+               .ne(Comment::getHiddenByBan, 1)
                .orderByDesc(Comment::getCreatedAt);
 
         List<Comment> comments = commentMapper.selectList(wrapper);

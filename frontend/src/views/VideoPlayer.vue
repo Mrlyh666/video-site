@@ -2,14 +2,49 @@
   <div class="video-player-page" v-loading="loading">
     <div class="main-area">
       <!-- 视频播放器 -->
-      <div class="player-section" ref="playerSection">
+      <!-- 作者本人看自己的未公开视频：能播放，顶部给状态说明 -->
+      <div v-if="ownerStatus" class="owner-status-banner" :class="'osb-' + ownerStatus.kind">
+        <span class="osb-icon">{{ ownerStatus.icon }}</span>
+        <div class="osb-text">
+          <div class="osb-title">{{ ownerStatus.title }}</div>
+          <div class="osb-desc">{{ ownerStatus.desc }}</div>
+        </div>
+        <el-button
+          v-if="canResubmit"
+          type="primary"
+          size="small"
+          :loading="resubmitting"
+          class="osb-action"
+          @click="handleResubmit"
+        >重新提交审核</el-button>
+      </div>
+      <!-- 其他人看未公开视频：不渲染播放器，只给状态提示（后端 stream 也不放行） -->
+      <div v-if="unavailable" class="player-unavailable">
+        <div class="pu-icon">{{ unavailableIcon }}</div>
+        <div class="pu-title">{{ unavailableTitle }}</div>
+        <p class="pu-desc">{{ unavailableDesc }}</p>
+        <el-button
+          v-if="canResubmit"
+          type="primary"
+          size="small"
+          :loading="resubmitting"
+          class="pu-action"
+          @click="handleResubmit"
+        >重新提交审核</el-button>
+      </div>
+      <div v-else class="player-section" ref="playerSection" :class="{ 'controls-visible': controlsVisible }">
         <video
           ref="videoPlayer"
           class="video-player"
           :src="videoUrl"
           :poster="video.thumbnail || ''"
           preload="metadata"
-          @click="togglePlay"
+          @click="handleVideoClick"
+          @pointerdown="onVideoPointerDown"
+          @pointerup="endLongPress"
+          @pointercancel="endLongPress"
+          @pointerleave="endLongPress"
+          @contextmenu.prevent
           @timeupdate="onTimeUpdate"
           @loadedmetadata="onLoadedMetadata"
           @play="onPlay"
@@ -17,12 +52,21 @@
           @ended="onEnded"
           @enterpictureinpicture="onPiPChange"
           @leavepictureinpicture="onPiPChange"
+          @error="onVideoError"
         ></video>
+        <!-- 源文件缺失/解码失败时的兜底提示 -->
+        <div v-if="videoError" class="video-error-mask">
+          <div class="vem-icon">⚠</div>
+          <p class="vem-text">视频文件无法播放</p>
+          <p class="vem-sub">源文件可能已丢失或损坏，请联系上传者重新上传</p>
+        </div>
         <!-- 弹幕渲染层 -->
         <DanmakuLayer :video-el="videoPlayer" :danmakus="danmakuList" :settings="danmakuSettings" />
+        <!-- 长按画面临的临时倍速提示 -->
+        <div v-if="longPressActive" class="long-press-indicator">2x 倍速中</div>
 
         <!-- 自定义视频控制栏 -->
-        <div class="video-controls">
+        <div class="video-controls" @click.stop="onControlsInteract">
           <!-- 进度条（上方） -->
           <div class="vc-progress" @click="seekTo">
             <div class="vc-progress-fill" :style="{ width: progressPercent + '%' }"></div>
@@ -65,12 +109,22 @@
 
             <!-- 右侧：功能按钮 + 全屏 -->
             <div class="vc-right">
+              <button class="vc-btn vc-rate-btn" @click.stop="toggleRateMenu">{{ rateLabel }}</button>
+              <div v-if="rateMenuOpen" class="rate-menu" @click.stop>
+                <button
+                  v-for="r in PLAYBACK_RATES"
+                  :key="r"
+                  class="rate-item"
+                  :class="{ active: r === playbackRate }"
+                  @click="setPlaybackRate(r)"
+                >{{ r }}x</button>
+              </div>
               <button class="vc-btn" @click="toggleDanmaku">
                 {{ danmakuSettings.enabled ? '👁' : '👁‍🗨' }}
               </button>
               <button class="vc-btn" @click="showDanmakuSettings = !showDanmakuSettings">⚙</button>
-              <button class="vc-btn" @click="togglePiP">📺</button>
-              <button class="vc-btn" @click="toggleWebFullscreen">
+              <button class="vc-btn vc-pip-btn" @click="togglePiP">📺</button>
+              <button class="vc-btn vc-web-fs-btn" @click="toggleWebFullscreen">
                 {{ isWebFullscreen ? '🖥‍🗨' : '🖥' }}
               </button>
               <button class="vc-btn" @click="toggleFullscreen">
@@ -82,7 +136,14 @@
 
         <!-- 弹幕设置浮层（B站风格） -->
         <transition name="danmaku-fade">
+          <div v-if="showDanmakuSettings" class="danmaku-settings-backdrop" @click="showDanmakuSettings = false"></div>
+        </transition>
+        <transition name="danmaku-fade">
           <div v-if="showDanmakuSettings" class="danmaku-settings-panel">
+            <div class="settings-head">
+              <span class="settings-title">弹幕设置</span>
+              <button class="settings-close" title="关闭" @click="showDanmakuSettings = false">✕</button>
+            </div>
             <div class="settings-row">
               <span class="settings-label">弹幕开关</span>
               <el-switch
@@ -327,6 +388,7 @@ import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import request from '../api/request'
+import { createPreviewTicket } from '../api/video'
 import { useUserStore } from '../stores/user'
 import DanmakuLayer from '../components/DanmakuLayer.vue'
 import { useDanmakuSettings } from '../composables/useDanmakuSettings'
@@ -362,6 +424,11 @@ const isWebFullscreen = ref(false)
 const isPiP = ref(false)
 const showVolumeSlider = ref(false)
 
+// 触屏设备没有 hover，控制条改为「轻点画面切换显示/隐藏」
+const controlsVisible = ref(false)
+// 视频源加载/解码失败（例如源文件丢失）：显示兜底提示，而不是一片空白
+const videoError = ref(false)
+
 // 视频控制状态
 const isPlaying = ref(false)
 const currentTime = ref(0)
@@ -390,9 +457,110 @@ let ws = null
 const isOwnUploader = computed(() =>
   userStore.userId && video.value.uploaderId && userStore.userId === video.value.uploaderId)
 
+// ===== 预审核：待审核 / 已驳回 / 已下架 的视频对其他人不播放，只显示状态 =====
+// 作者本人例外：能播放自己的视频（状态用顶部横幅说明），播放地址带后端签发的预览凭证
+const ownerPreviewTicket = ref('')
+const ownerPreviewRetried = ref(false)
+const isOwnerPending = computed(() => isOwnUploader.value && video.value?.reviewStatus === 'PENDING')
+
+const ownerStatus = computed(() => {
+  const v = video.value
+  if (!v || v.id == null || !isOwnUploader.value) return null
+  if (v.isHidden === 1) {
+    return {
+      kind: 'hidden',
+      icon: '🚫',
+      title: '该视频已下架',
+      desc: v.hideReason ? `下架原因：${v.hideReason}（只有你能看到这一页）` : '该视频已被管理员下架，只有你能看到这一页。'
+    }
+  }
+  if (v.reviewStatus === 'REJECTED') {
+    return {
+      kind: 'rejected',
+      icon: '⚠',
+      title: '审核未通过',
+      desc: v.reviewReason ? `驳回原因：${v.reviewReason}（修改后可以重新提交）` : '该视频未通过审核，修改后可以重新提交。'
+    }
+  }
+  if (v.reviewStatus === 'PENDING') {
+    return {
+      kind: 'pending',
+      icon: '⏳',
+      title: '审核中',
+      desc: '只有你能看到这条视频，管理员审核通过后才会公开。'
+    }
+  }
+  return null
+})
+
+const unavailable = computed(() => {
+  const v = video.value
+  if (!v || v.id == null) return false
+  // 作者本人不拦截：自己的视频（待审/驳回/下架）都能播放，状态由顶部横幅提示
+  if (isOwnUploader.value) return false
+  return v.isHidden === 1 || (v.reviewStatus != null && v.reviewStatus !== 'APPROVED')
+})
+
+const unavailableIcon = computed(() => {
+  const v = video.value
+  if (v.reviewStatus === 'REJECTED') return '⚠'
+  if (v.isHidden === 1) return '🚫'
+  return '⏳'
+})
+
+const unavailableTitle = computed(() => {
+  const v = video.value
+  if (v.reviewStatus === 'REJECTED') return '审核未通过'
+  if (v.isHidden === 1) return '该视频已下架'
+  return '视频审核中'
+})
+
+const unavailableDesc = computed(() => {
+  const v = video.value
+  if (v.reviewStatus === 'REJECTED') {
+    return v.reviewReason ? `驳回原因：${v.reviewReason}` : '该视频未通过审核，目前只有你本人能看到这一页。'
+  }
+  if (v.isHidden === 1) {
+    return v.hideReason ? `下架原因：${v.hideReason}` : '该视频已被管理员下架，其他人看不到它。'
+  }
+  return '管理员审核通过后，其他人就能看到了；现在只有你本人能预览这条视频。'
+})
+
+// 已驳回的视频允许作者本人重新提交审核（内容治理闭环里「驳回不是终点」）
+const resubmitting = ref(false)
+const canResubmit = computed(() => video.value?.reviewStatus === 'REJECTED' && isOwnUploader.value)
+
+async function handleResubmit() {
+  if (!video.value || resubmitting.value) return
+  resubmitting.value = true
+  try {
+    await request.post(`/videos/${video.value.id}/resubmit`)
+    ElMessage.success('已重新提交审核，审核通过后其他人就能看到')
+    video.value.reviewStatus = 'PENDING'
+    video.value.reviewReason = null
+  } catch (e) { /* 拦截器已处理 */ } finally {
+    resubmitting.value = false
+  }
+}
+
 const videoUrl = computed(() => {
+  // 作者预览未公开视频：地址带 5 分钟有效的 ticket（<video src> 带不了 JWT）
+  if (ownerPreviewTicket.value) {
+    return `/api/videos/${route.params.id}/stream?ticket=${ownerPreviewTicket.value}`
+  }
   return `/api/videos/${route.params.id}/stream`
 })
+
+/** 作者预览自己的待审/驳回/下架视频：申请一个短期播放凭证。 */
+async function loadOwnerPreviewTicket() {
+  try {
+    const res = await createPreviewTicket(route.params.id)
+    ownerPreviewTicket.value = res.data?.ticket || ''
+  } catch (e) {
+    // 拿不到凭证就退回公开流（公开视频照样能播）
+    ownerPreviewTicket.value = ''
+  }
+}
 
 function formatViews(views) {
   if (!views) return 0
@@ -414,10 +582,16 @@ function formatTime(createdAt) {
 
 async function fetchVideoDetail() {
   loading.value = true
+  ownerPreviewTicket.value = ''
+  ownerPreviewRetried.value = false
   try {
     const res = await request.get(`/videos/${route.params.id}`)
     if (res.code === 200) {
       video.value = res.data
+      // 作者本人看自己的未公开视频：申请预览凭证，播放地址随后带 ticket
+      if (res.data.uploaderId === userStore.userId && res.data.reviewStatus !== 'APPROVED') {
+        loadOwnerPreviewTicket()
+      }
     } else {
       ElMessage.error(res.message || '视频不存在')
     }
@@ -728,6 +902,8 @@ onMounted(() => {
   document.addEventListener('leavepictureinpicture', onPiPChange)
   // 键盘快捷键（空格暂停/播放）
   document.addEventListener('keydown', onKeydown)
+  // 点空白处关闭倍速菜单
+  document.addEventListener('click', onDocumentClick)
 })
 
 onUnmounted(() => {
@@ -738,6 +914,9 @@ onUnmounted(() => {
   document.removeEventListener('fullscreenchange', handleFullscreenChange)
   document.removeEventListener('leavepictureinpicture', onPiPChange)
   document.removeEventListener('keydown', onKeydown)
+  document.removeEventListener('click', onDocumentClick)
+  clearControlsTimer()
+  clearTimeout(longPressTimer)
 })
 
 function toggleFullscreen() {
@@ -754,11 +933,29 @@ function toggleFullscreen() {
 function onTimeUpdate(e) {
   currentTime.value = e.target.currentTime
 }
+function onVideoError() {
+  // 作者预览凭证 5 分钟过期后，继续播放会报错：换新凭证并重新加载一次
+  if (ownerPreviewTicket.value && !ownerPreviewRetried.value) {
+    ownerPreviewRetried.value = true
+    loadOwnerPreviewTicket().then(() => {
+      nextTick(() => {
+        if (videoPlayer.value) {
+          videoPlayer.value.load()
+        }
+      })
+    })
+    return
+  }
+  videoError.value = true
+}
 function onLoadedMetadata(e) {
+  videoError.value = false
   duration.value = e.target.duration
   // 同步初始音量设置到 video 元素
   e.target.volume = volumeSettings.value.volume
   e.target.muted = volumeSettings.value.muted
+  // 恢复上次选择的倍速
+  e.target.playbackRate = playbackRate.value
 }
 function onPlay() { isPlaying.value = true }
 function onPause() { isPlaying.value = false }
@@ -774,6 +971,128 @@ function togglePlay() {
   }
 }
 
+// ===== 控制条自动隐藏（触屏）=====
+const CONTROL_HIDE_DELAY = 3000
+let controlsTimer = null
+
+function clearControlsTimer() {
+  if (controlsTimer) {
+    clearTimeout(controlsTimer)
+    controlsTimer = null
+  }
+}
+
+// 重新计时：无操作 3 秒后收起控制条
+function scheduleHideControls() {
+  clearControlsTimer()
+  // 弹幕设置浮层 / 倍速菜单打开时先不收，避免正在操作时控制条消失
+  if (showDanmakuSettings.value || rateMenuOpen.value) return
+  controlsTimer = setTimeout(() => {
+    controlsVisible.value = false
+    controlsTimer = null
+  }, CONTROL_HIDE_DELAY)
+}
+
+// 操作控制条时顺延收起时间
+function onControlsInteract() {
+  if (controlsVisible.value) scheduleHideControls()
+}
+
+// 点击画面：桌面端点击 = 暂停/播放；触屏端点击 = 切换控制条
+function handleVideoClick() {
+  // 长按倍速松手时产生的 click 要吃掉，否则控制条会跟着切换
+  if (suppressNextClick) {
+    suppressNextClick = false
+    return
+  }
+  // 每次点击实时判断，避免在 DevTools 里切换设备模式后状态过期
+  if (window.matchMedia('(hover: none)').matches) {
+    if (controlsVisible.value) {
+      controlsVisible.value = false
+      clearControlsTimer()
+    } else {
+      controlsVisible.value = true
+      scheduleHideControls()
+    }
+  } else {
+    togglePlay()
+  }
+}
+
+// ===== 播放倍速 =====
+const PLAYBACK_RATES = [0.5, 0.75, 1, 1.25, 1.5, 2]
+const playbackRate = ref(Number(localStorage.getItem('playbackRate')) || 1)
+const rateMenuOpen = ref(false)
+const rateLabel = computed(() => `${playbackRate.value}x`)
+
+function toggleRateMenu() {
+  rateMenuOpen.value = !rateMenuOpen.value
+  if (rateMenuOpen.value) scheduleHideControls()
+}
+
+function setPlaybackRate(rate) {
+  playbackRate.value = rate
+  rateMenuOpen.value = false
+  if (videoPlayer.value) {
+    videoPlayer.value.playbackRate = rate
+  }
+  try {
+    localStorage.setItem('playbackRate', String(rate))
+  } catch (e) {
+    // 隐私模式下 localStorage 可能不可用，忽略即可
+  }
+  scheduleHideControls()
+}
+
+// 点击倍速菜单以外的地方关闭菜单
+function onDocumentClick(e) {
+  if (!rateMenuOpen.value) return
+  if (e.target.closest && e.target.closest('.rate-menu, .vc-rate-btn')) return
+  rateMenuOpen.value = false
+}
+
+// ===== 长按画面临时 2 倍速（触屏）=====
+const LONG_PRESS_DELAY = 400
+const LONG_PRESS_RATE = 2
+const longPressActive = ref(false)
+let longPressTimer = null
+let suppressNextClick = false
+let rateBeforeLongPress = 1
+
+function onVideoPointerDown(e) {
+  // 只处理触屏，鼠标按下仍保持原来的点击暂停/播放
+  if (e.pointerType !== 'touch') return
+  clearTimeout(longPressTimer)
+  longPressTimer = setTimeout(() => {
+    const el = videoPlayer.value
+    if (!el) return
+    rateBeforeLongPress = el.playbackRate
+    el.playbackRate = LONG_PRESS_RATE
+    longPressActive.value = true
+    // 松手后会冒泡出一个 click，避免它把控制条又切一次
+    suppressNextClick = true
+  }, LONG_PRESS_DELAY)
+}
+
+function endLongPress(e) {
+  if (e && e.pointerType && e.pointerType !== 'touch') return
+  clearTimeout(longPressTimer)
+  longPressTimer = null
+  if (!longPressActive.value) return
+  longPressActive.value = false
+  const el = videoPlayer.value
+  if (el) el.playbackRate = rateBeforeLongPress
+}
+
+// 弹幕设置 / 倍速菜单开合时暂停自动收起计时，关闭后重新计时
+watch([showDanmakuSettings, rateMenuOpen], ([settingsOpen, rateOpen]) => {
+  if (settingsOpen || rateOpen) {
+    clearControlsTimer()
+  } else if (controlsVisible.value) {
+    scheduleHideControls()
+  }
+})
+
 // ===== 键盘快捷键 =====
 function onKeydown(e) {
   // 空格键暂停/播放
@@ -785,6 +1104,23 @@ function onKeydown(e) {
     }
     e.preventDefault()  // 阻止页面滚动
     togglePlay()
+  }
+
+  // [ / ] 降低 / 提高倍速
+  if (e.key === '[' || e.key === ']') {
+    const tag = e.target.tagName
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'BUTTON' || e.target.isContentEditable) {
+      return
+    }
+    e.preventDefault()
+    const cur = PLAYBACK_RATES.indexOf(playbackRate.value)
+    const idx = cur === -1 ? PLAYBACK_RATES.indexOf(1) : cur
+    const next = e.key === ']'
+      ? Math.min(PLAYBACK_RATES.length - 1, idx + 1)
+      : Math.max(0, idx - 1)
+    if (PLAYBACK_RATES[next] !== playbackRate.value) {
+      setPlaybackRate(PLAYBACK_RATES[next])
+    }
   }
 }
 
@@ -905,6 +1241,143 @@ watch(() => route.params.id, () => {
   aspect-ratio: 16/9;
   display: block;
   background: #000;
+  -webkit-touch-callout: none; /* 长按倍速时不要弹出 iOS 的存图/复制菜单 */
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* 待审核 / 已驳回 / 已下架：用占位卡片替代播放器 */
+.player-unavailable {
+  width: 100%;
+  aspect-ratio: 16/9;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  box-sizing: border-box;
+  border-radius: 12px;
+  background: var(--yt-hover-bg, #f2f2f2);
+  text-align: center;
+}
+
+/* 作者看自己的未公开视频：播放器照常渲染，顶部一条状态横幅说清处境 */
+.owner-status-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 14px;
+  margin-bottom: 10px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.osb-pending {
+  background: #fff7e6;
+  border: 1px solid #ffe0a3;
+  color: #8a5300;
+}
+
+.osb-rejected {
+  background: #fff1f0;
+  border: 1px solid #ffccc7;
+  color: #a8071a;
+}
+
+.osb-hidden {
+  background: #f5f5f5;
+  border: 1px solid #e0e0e0;
+  color: #595959;
+}
+
+.osb-icon {
+  font-size: 16px;
+  line-height: 1.4;
+}
+
+.osb-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.osb-title {
+  font-weight: 600;
+}
+
+.osb-desc {
+  font-size: 12px;
+  opacity: 0.85;
+}
+
+.pu-icon {
+  font-size: 40px;
+  line-height: 1;
+}
+
+.pu-title {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--yt-text-primary, #0f0f0f);
+}
+
+.pu-desc {
+  margin: 0;
+  max-width: 460px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--yt-text-secondary, #606060);
+}
+
+/* 视频源缺失/解码失败的兜底提示 */
+.video-error-mask {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: rgba(0, 0, 0, 0.82);
+  color: #fff;
+  text-align: center;
+  padding: 24px;
+  box-sizing: border-box;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.vem-icon {
+  font-size: 34px;
+  line-height: 1;
+}
+
+.vem-text {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.vem-sub {
+  margin: 0;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.75);
+}
+
+/* 长按倍速提示 */
+.long-press-indicator {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  padding: 4px 10px;
+  background: rgba(0, 0, 0, 0.7);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 999px;
+  z-index: 11;
+  pointer-events: none;
 }
 
 /* 自定义视频控制栏 */
@@ -921,8 +1394,15 @@ watch(() => route.params.id, () => {
   transition: opacity 0.3s;
   z-index: 10;
 }
-.player-section:hover .video-controls,
-.player-section:fullscreen .video-controls {
+/* 有鼠标的设备：悬停显示；触屏设备没有真正的 hover，只认 .controls-visible */
+@media (hover: hover) and (pointer: fine) {
+  .player-section:hover .video-controls {
+    opacity: 1;
+  }
+}
+.player-section:fullscreen .video-controls,
+.player-section:fullscreen .video-controls,
+.player-section.controls-visible .video-controls {
   opacity: 1;
 }
 .vc-btn {
@@ -975,6 +1455,47 @@ watch(() => route.params.id, () => {
   align-items: center;
   gap: 12px;
   flex-shrink: 0;
+}
+/* 倍速按钮 + 弹出菜单 */
+.vc-right {
+  position: relative;
+}
+.vc-rate-btn {
+  font-size: 13px;
+  font-weight: 600;
+  min-width: 38px;
+  padding: 4px 2px;
+}
+.rate-menu {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  right: 0;
+  display: flex;
+  gap: 2px;
+  padding: 6px 8px;
+  background: rgba(0, 0, 0, 0.85);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  z-index: 12;
+  white-space: nowrap;
+}
+.rate-item {
+  background: none;
+  border: none;
+  color: rgba(255, 255, 255, 0.75);
+  font-size: 13px;
+  padding: 4px 7px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+.rate-item:hover {
+  background: rgba(255, 255, 255, 0.15);
+  color: #fff;
+}
+.rate-item.active {
+  color: #00aeec;
+  font-weight: 600;
 }
 .vc-center {
   display: flex;
@@ -1071,6 +1592,38 @@ watch(() => route.params.id, () => {
 }
 
 /* 弹幕设置面板 */
+.danmaku-settings-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+}
+.settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.settings-title {
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+}
+.settings-close {
+  background: none;
+  border: none;
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 14px;
+  line-height: 1;
+  padding: 2px 4px;
+  margin: -2px -4px -2px 0;
+  cursor: pointer;
+  border-radius: 4px;
+  transition: color 0.2s, background 0.2s;
+}
+.settings-close:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.15);
+}
 .danmaku-settings-panel {
   position: absolute;
   top: 12px;
@@ -1572,6 +2125,56 @@ watch(() => route.params.id, () => {
   }
   .sidebar {
     width: 100%;
+  }
+}
+
+/* 移动端控制栏：弹幕发送独占一行，避免把右侧功能键挤出播放器外 */
+@media (max-width: 640px) {
+  .video-controls {
+    padding: 6px 10px;
+  }
+  .vc-buttons {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .vc-center {
+    order: -1;
+    flex: 0 0 100%;
+    max-width: none;
+    margin: 0;
+    gap: 6px;
+  }
+  .vc-danmaku-input {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+  }
+  .vc-left,
+  .vc-right {
+    gap: 6px;
+  }
+  .vc-btn {
+    font-size: 18px;
+    padding: 2px 4px;
+  }
+  .vc-time {
+    font-size: 11px;
+  }
+  .vc-pip-btn,
+  .vc-web-fs-btn {
+    display: none; /* 移动端浏览器普遍不支持画中画 / 网页全屏，先腾出宽度 */
+  }
+  .vc-rate-btn {
+    font-size: 12px;
+    min-width: 34px;
+  }
+  .rate-menu {
+    padding: 5px 6px;
+    gap: 0;
+  }
+  .rate-item {
+    font-size: 12px;
+    padding: 4px 6px;
   }
 }
 </style>

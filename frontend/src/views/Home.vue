@@ -7,8 +7,8 @@
           v-for="tag in tags"
           :key="tag.id"
           class="category-item"
-          :class="{ active: sortBy === tag.sortBy }"
-          @click="changeSort(tag.sortBy)"
+          :class="{ active: activeTagId === tag.id }"
+          @click="changeSort(tag)"
         >
           <span class="tag-label">{{ tag.label }}</span>
           <template v-if="tag.custom">
@@ -64,9 +64,13 @@
           <el-input v-model="formData.label" placeholder="如：最受欢迎" maxlength="20" show-word-limit />
         </el-form-item>
         <el-form-item label="排序方式">
-          <el-select v-model="formData.sortBy" style="width: 100%">
-            <el-option label="最新" value="latest" />
-            <el-option label="最多播放" value="views" />
+          <el-select v-model="formData.sortBy" style="width: 100%" @change="onFormSortChange">
+            <el-option
+              v-for="opt in SORT_OPTIONS"
+              :key="opt.value"
+              :label="opt.label"
+              :value="opt.value"
+            />
           </el-select>
         </el-form-item>
         <el-form-item>
@@ -92,6 +96,8 @@ const pageSize = 20
 const total = ref(0)
 const totalPages = computed(() => Math.ceil(total.value / pageSize))
 const sortBy = ref('latest')
+// 「换一换」之后列表是随机的，再点当前标签要能回到该标签的排序
+const shuffled = ref(false)
 
 // 默认标签（不可删除）
 const defaultTags = [
@@ -101,8 +107,21 @@ const defaultTags = [
 
 // 所有标签（默认 + 自定义）
 const tags = ref([])
+// 当前选中的标签 id（不能用 sortBy 判断：两个标签可以是同一种排序方式）
+const activeTagId = ref('latest')
 const STORAGE_KEY = 'video_sort_tags'
 const SORT_KEY = 'video_sort_by'
+const ACTIVE_KEY = 'video_active_tag'
+
+// 可选排序方式，与后端 VideoController.LIST_SORTS 白名单保持一致
+const SORT_OPTIONS = [
+  { label: '最新', value: 'latest' },
+  { label: '最多播放', value: 'views' },
+  { label: '点赞最多', value: 'likes' },
+  { label: '累计热度', value: 'hot' },
+  { label: '时长最长', value: 'duration' },
+  { label: '随机推荐', value: 'random' }
+]
 
 function loadTags() {
   try {
@@ -112,15 +131,23 @@ function loadTags() {
   } catch {
     tags.value = [...defaultTags]
   }
-  // 恢复上次选中的排序
+  // 恢复上次选中的标签；标签被删掉或老数据没有 id 时，按排序方式兜底，
+  // 再不行就用第一个标签，保证任何时候都有且只有一个标签高亮
+  const savedActive = localStorage.getItem(ACTIVE_KEY)
   const savedSort = localStorage.getItem(SORT_KEY)
-  if (savedSort) sortBy.value = savedSort
+  const restored =
+    tags.value.find(t => t.id === savedActive) ||
+    tags.value.find(t => t.sortBy === savedSort) ||
+    tags.value[0]
+  activeTagId.value = restored.id
+  sortBy.value = restored.sortBy
 }
 
 function saveCustomTags() {
   const custom = tags.value.filter(t => t.custom)
   localStorage.setItem(STORAGE_KEY, JSON.stringify(custom))
   localStorage.setItem(SORT_KEY, sortBy.value)
+  localStorage.setItem(ACTIVE_KEY, activeTagId.value)
 }
 
 // 添加/编辑标签弹窗
@@ -142,6 +169,12 @@ function openEditDialog(tag) {
   dialogVisible.value = true
 }
 
+// 选排序方式时顺手填一个默认标签名，用户还能改
+function onFormSortChange(value) {
+  const opt = SORT_OPTIONS.find(o => o.value === value)
+  if (opt && !formData.label.trim()) formData.label = opt.label
+}
+
 function saveTag() {
   const label = formData.label.trim()
   if (!label) {
@@ -150,9 +183,16 @@ function saveTag() {
   }
   if (editingTag.value) {
     // 编辑现有标签
+    const sortChanged = editingTag.value.sortBy !== formData.sortBy
     editingTag.value.label = label
     editingTag.value.sortBy = formData.sortBy
     ElMessage.success('标签已更新')
+    // 改的正是当前选中的标签，排序方式变了就得重新拉一次数据
+    if (sortChanged && editingTag.value.id === activeTagId.value) {
+      sortBy.value = formData.sortBy
+      pageNum.value = 1
+      fetchVideos()
+    }
   } else {
     // 添加新标签
     if (tags.value.some(t => t.label === label)) {
@@ -178,14 +218,18 @@ function handleDeleteTag(tag) {
     { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' }
   ).then(() => {
     tags.value = tags.value.filter(t => t.id !== tag.id)
-    saveCustomTags()
-    // 如果删除的标签的排序方式不再被任何标签使用，切换到最新
-    const hasSameSort = tags.value.some(t => t.sortBy === tag.sortBy)
-    if (!hasSameSort && sortBy.value === tag.sortBy) {
-      sortBy.value = 'latest'
-      pageNum.value = 1
-      fetchVideos()
+    // 删掉的是当前选中的标签：优先选同排序方式的其他标签（数据不用重拉），否则回落到第一个
+    if (activeTagId.value === tag.id) {
+      const fallback = tags.value.find(t => t.sortBy === tag.sortBy) || tags.value[0]
+      activeTagId.value = fallback.id
+      const sortChanged = sortBy.value !== fallback.sortBy
+      sortBy.value = fallback.sortBy
+      if (sortChanged) {
+        pageNum.value = 1
+        fetchVideos()
+      }
     }
+    saveCustomTags()
     ElMessage.success('标签已删除')
   }).catch(() => {})
 }
@@ -216,6 +260,7 @@ async function shuffleVideos() {
     const data = res.data
     videos.value = data.records || []
     total.value = data.total || 0
+    shuffled.value = true
   } catch (e) {
     ElMessage.error('换一换失败')
   } finally {
@@ -223,9 +268,19 @@ async function shuffleVideos() {
   }
 }
 
-function changeSort(sort) {
-  if (sortBy.value === sort) return
-  sortBy.value = sort
+function changeSort(tag) {
+  // 点的是当前标签：随机推荐再摇一次、换一换之后恢复该标签排序，其它情况不重复请求
+  if (activeTagId.value === tag.id) {
+    if (tag.sortBy === 'random' || shuffled.value) {
+      shuffled.value = false
+      pageNum.value = 1
+      fetchVideos()
+    }
+    return
+  }
+  shuffled.value = false
+  activeTagId.value = tag.id
+  sortBy.value = tag.sortBy
   pageNum.value = 1
   saveCustomTags()
   fetchVideos()

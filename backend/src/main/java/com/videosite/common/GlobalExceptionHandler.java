@@ -3,13 +3,25 @@ package com.videosite.common;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.validation.BindException;
 import org.springframework.validation.FieldError;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 @Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    @ExceptionHandler(NoResourceFoundException.class)
+    @ResponseStatus(HttpStatus.NOT_FOUND)
+    public Result<Void> handleNoResourceFound(NoResourceFoundException e) {
+        // 静态资源缺失（旧头像被删、缩略图过期等）属于客户端 404，
+        // 不是服务端故障：记 debug 别刷 ERROR 日志，返回 404 而不是 500。
+        log.debug("静态资源不存在: {}", e.getResourcePath());
+        return Result.error(404, "资源不存在");
+    }
 
     @ExceptionHandler(Exception.class)
     public Result<Void> handleException(Exception e) {

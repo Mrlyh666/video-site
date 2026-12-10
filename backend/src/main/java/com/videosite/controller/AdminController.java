@@ -6,10 +6,12 @@ import com.videosite.dto.AdminLoginRequest;
 import com.videosite.dto.AdminLoginResponse;
 import com.videosite.dto.AdminStatsResponse;
 import com.videosite.dto.HideVideoRequest;
+import com.videosite.dto.VideoBatchReviewRequest;
 import com.videosite.entity.Comment;
 import com.videosite.entity.User;
 import com.videosite.entity.Video;
 import com.videosite.service.AdminService;
+import com.videosite.service.PreviewTicketService;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -20,6 +22,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.Map;
+
 /**
  * 管理员后台 API 控制器。
  * /api/admin/** 路由需要 ROLE_ADMIN 权限（SecurityConfig 中配置）。
@@ -29,9 +33,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class AdminController {
 
     private final AdminService adminService;
+    private final PreviewTicketService previewTicketService;
 
-    public AdminController(AdminService adminService) {
+    public AdminController(AdminService adminService, PreviewTicketService previewTicketService) {
         this.adminService = adminService;
+        this.previewTicketService = previewTicketService;
     }
 
     /**
@@ -98,10 +104,11 @@ public class AdminController {
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String uploaderKeyword,
             @RequestParam(required = false) Integer isHidden,
+            @RequestParam(required = false) String reviewStatus,
             @RequestParam(required = false) String sortBy,
             @RequestParam(defaultValue = "1") int pageNum,
             @RequestParam(defaultValue = "20") int pageSize) {
-        return Result.success(adminService.listVideos(keyword, uploaderKeyword, isHidden, sortBy, pageNum, pageSize));
+        return Result.success(adminService.listVideos(keyword, uploaderKeyword, isHidden, reviewStatus, sortBy, pageNum, pageSize));
     }
 
     /**
@@ -110,6 +117,22 @@ public class AdminController {
     @GetMapping("/videos/{id}")
     public Result<Video> videoDetail(@PathVariable Long id) {
         return Result.success(adminService.getVideoDetail(id));
+    }
+
+    /**
+     * 视频管理 - 审核预览凭证。签发 5 分钟有效的播放地址，让审核员能在详情弹窗里直接看视频
+     * （浏览器的 &lt;video src&gt; 带不了 JWT，待审视频的公开流接口也不放行）。
+     *
+     * @param id 视频 ID
+     * @return { url: 带凭证的播放地址, expiresIn: 有效秒数 }
+     */
+    @PostMapping("/videos/{id}/preview-ticket")
+    public Result<Map<String, Object>> previewTicket(@PathVariable Long id) {
+        String ticket = previewTicketService.issueForAdmin(id);
+        return Result.success(Map.of(
+                "url", "/api/videos/" + id + "/stream?ticket=" + ticket,
+                "ticket", ticket,
+                "expiresIn", (int) PreviewTicketService.TTL_MINUTES * 60));
     }
 
     /**
@@ -137,6 +160,43 @@ public class AdminController {
     public Result<Void> unhideVideo(@PathVariable Long id) {
         adminService.unhideVideo(id);
         return Result.success();
+    }
+
+    /**
+     * 视频管理 - 审核通过（B）。标记 APPROVED，通知作者。
+     */
+    @PutMapping("/videos/{id}/approve")
+    public Result<Void> approveVideo(@PathVariable Long id) {
+        adminService.approveVideo(id, currentAdminId());
+        return Result.success();
+    }
+
+    /**
+     * 视频管理 - 批量审核通过（B）。只处理待审核的视频，返回实际通过数量。
+     */
+    @PutMapping("/videos/approve-batch")
+    public Result<Integer> approveVideos(@RequestBody VideoBatchReviewRequest request) {
+        int approved = adminService.approveVideos(request != null ? request.getVideoIds() : null, currentAdminId());
+        return Result.success(approved);
+    }
+
+    /**
+     * 视频管理 - 审核驳回（B）。标记 REJECTED，保存驳回原因并通知作者。
+     */
+    @PutMapping("/videos/{id}/reject")
+    public Result<Void> rejectVideo(@PathVariable Long id, @RequestBody(required = false) HideVideoRequest request) {
+        adminService.rejectVideo(id, request != null ? request.getReason() : null, currentAdminId());
+        return Result.success();
+    }
+
+    /** 当前登录管理员 ID（JWT 过滤器把管理员 ID 放进 principal）；拿不到返回 null。 */
+    private Long currentAdminId() {
+        var authentication = org.springframework.security.core.context.SecurityContextHolder
+                .getContext().getAuthentication();
+        if (authentication == null || !(authentication.getPrincipal() instanceof Long adminId)) {
+            return null;
+        }
+        return adminId;
     }
 
     /**

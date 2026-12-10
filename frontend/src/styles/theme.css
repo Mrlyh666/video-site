@@ -81,3 +81,47 @@ a {
   color: inherit;
   text-decoration: none;
 }
+
+/* 图标容器 + 未读角标（header 与侧边栏共用同一套，避免两处红点样式不一致） */
+.yt-icon-wrapper {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.yt-badge {
+  position: absolute;
+  top: -4px;
+  right: -8px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--yt-red);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ===== Element Plus 弹窗：窄屏下不能超出视口 ===== */
+/* el-dialog 的 width 写死成 480/500/640px，430px 这类窄屏里右侧会被裁掉，保存按钮直接看不见 */
+.el-dialog {
+  max-width: calc(100vw - 32px);
+}
+/* 矮屏（横屏手机等）整体上移，避免底部按钮被推出屏幕外 */
+@media (max-height: 680px) {
+  .el-dialog {
+    margin-top: 8vh !important;
+  }
+}
+/* 极窄屏压缩内边距，给表单留出输入宽度 */
+@media (max-width: 480px) {
+  .el-dialog__body {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+}

@@ -140,6 +140,44 @@ class NotificationServiceTest {
         verify(userMapper, never()).selectBatchIds(any());
     }
 
+    @Test
+    @DisplayName("listNotifications: 整页都是管理员操作（actorId 全为 null）时不查用户表，避免 IN () 语法错误")
+    void test_listNotifications_allAdminActors() {
+        Notification approved = new Notification();
+        approved.setId(1L);
+        approved.setReceiverId(2L);
+        approved.setActorId(null);
+        approved.setType("video_approved");
+        approved.setVideoId(9L);
+        approved.setContent("你的视频已审核通过");
+        approved.setIsRead(0);
+
+        Notification rejected = new Notification();
+        rejected.setId(2L);
+        rejected.setReceiverId(2L);
+        rejected.setActorId(null);
+        rejected.setType("video_rejected");
+        rejected.setVideoId(10L);
+        rejected.setContent("你的视频未通过审核");
+        rejected.setIsRead(0);
+
+        doAnswer(invocation -> {
+            Page<Notification> page = invocation.getArgument(0);
+            page.setRecords(List.of(approved, rejected));
+            page.setTotal(2L);
+            return page;
+        }).when(notificationMapper).selectPage(any(Page.class), any());
+
+        Page<NotificationResponse> result = notificationService.listNotifications(2L, 1, 10);
+
+        assertEquals(2, result.getRecords().size());
+        assertNull(result.getRecords().get(0).getActorUsername());
+        assertEquals("video_approved", result.getRecords().get(0).getType());
+        assertEquals("video_rejected", result.getRecords().get(1).getType());
+        // 空 actorIds 不能调用 selectBatchIds，否则生成 WHERE id IN ()
+        verify(userMapper, never()).selectBatchIds(any());
+    }
+
     // ===== markRead 测试 =====
 
     @Test
