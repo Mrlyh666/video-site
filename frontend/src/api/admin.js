@@ -68,3 +68,41 @@ export function deleteComment(id) {
 export function createPreviewTicket(videoId) {
   return request.post(`/admin/videos/${videoId}/preview-ticket`)
 }
+
+// ===== 第二十六章：AI 审核辅助 =====
+
+/**
+ * 重新分析某条视频的 AI 审核提示（同步等模型，成功后返回最新 hint）。
+ *
+ * 这条请求在服务端可能串行跑 embed + chat，实测单次最长接近 30s，会顶到全局 30s 超时
+ * 而变成通用「网络错误」。所以这里单独把超时放到 60s（不动全局），失败时由页面按
+ * 「AI 提示不可用」的降级文案展示；silent 让拦截器别弹英文 timeout 文案，避免双 toast。
+ */
+export function rerunAiAudit(videoId) {
+  return request.post(`/admin/videos/${videoId}/ai-audit`, null, { timeout: 60000, silent: true })
+}
+
+/** 审核规则列表（含已停用，按 id 升序） */
+export function listAuditRules() {
+  return request.get('/admin/audit-rules')
+}
+
+/** 新增规则（默认启用；启用数超过 30 条后端报业务错误） */
+export function createAuditRule(data) {
+  return request.post('/admin/audit-rules', data)
+}
+
+/** 编辑规则标题 / 正文 / 分类（不动启用状态） */
+export function updateAuditRule(id, data) {
+  return request.put(`/admin/audit-rules/${id}`, data)
+}
+
+/** 启用 / 停用规则：enabled 走 query 参数，与后端 @RequestParam 对齐 */
+export function setAuditRuleEnabled(id, enabled) {
+  return request.put(`/admin/audit-rules/${id}/enabled`, null, { params: { enabled } })
+}
+
+/** 删除规则 */
+export function deleteAuditRule(id) {
+  return request.delete(`/admin/audit-rules/${id}`)
+}

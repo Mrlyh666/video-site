@@ -73,6 +73,15 @@
           <span v-else>—</span>
         </template>
       </el-table-column>
+      <!-- AI 审核提示：只做提示、不参与通过/驳回；hover 看首条理由 -->
+      <el-table-column label="AI 提示" width="100">
+        <template #default="{ row }">
+          <el-tooltip v-if="aiTooltip(row)" :content="aiTooltip(row)" placement="top">
+            <el-tag :type="aiTag(row).type" size="small">{{ aiTag(row).label }}</el-tag>
+          </el-tooltip>
+          <el-tag v-else :type="aiTag(row).type" size="small">{{ aiTag(row).label }}</el-tag>
+        </template>
+      </el-table-column>
       <el-table-column label="上下架" width="120">
         <template #default="{ row }">
           <el-tooltip v-if="row.isHidden === 1 && row.hiddenBy === 'BAN'" content="因作者被封禁自动下架，解封作者后恢复" placement="top">
@@ -202,6 +211,46 @@
           <el-descriptions-item label="上下架">{{ detail.isHidden === 1 ? '已下架' : '正常' }}</el-descriptions-item>
           <el-descriptions-item label="视频ID">{{ detail.id }}</el-descriptions-item>
         </el-descriptions>
+
+        <!-- AI 审核提示：只做提示，不参与通过/驳回 -->
+        <div class="ai-block">
+          <div class="ai-block-head">
+            <span class="ai-block-title">AI 审核提示</span>
+            <el-tag :type="detailAiTag.type" size="small">{{ detailAiTag.label }}</el-tag>
+            <el-button size="small" :loading="aiLoadingDetail" @click="rerunAiAuditDetail">重新分析</el-button>
+          </div>
+
+          <template v-if="detailHint && !detailHint.degraded">
+            <div class="ai-row">
+              <span class="ai-label">风险等级</span>
+              <el-tag :type="detailAiTag.type" size="small">{{ riskLevelText(detailHint.riskLevel) }}</el-tag>
+              <span class="ai-label ai-gap">建议</span>
+              <span>{{ detailHint.suggestion || '—' }}</span>
+            </div>
+            <div class="ai-row">
+              <span class="ai-label">理由</span>
+              <ol v-if="detailReasons.length" class="ai-reasons">
+                <li v-for="(reason, index) in detailReasons" :key="index">{{ reason }}</li>
+              </ol>
+              <span v-else>—</span>
+            </div>
+            <div v-if="detailRuleRefs.length" class="ai-row">
+              <span class="ai-label">命中规则</span>
+              <el-tooltip v-for="ref in detailRuleRefs" :key="ref.ruleId" :content="ruleTooltip(ref)" placement="top">
+                <el-tag size="small" type="info" class="ai-rule-tag">{{ ref.title || ('规则 #' + ref.ruleId) }}</el-tag>
+              </el-tooltip>
+            </div>
+            <div class="ai-meta">
+              耗时 {{ formatElapsed(detailHint.elapsedMs) }} · 模型 {{ detailHint.model || '未知' }} · 分析于 {{ formatDate(detailHint.at) || '未知' }}
+            </div>
+          </template>
+
+          <div v-else-if="detailHint" class="ai-empty">{{ degradedText(detailHint.degradedReason) }}</div>
+          <div v-else-if="detailAiAnalyzing" class="ai-empty">分析中，请稍候</div>
+          <div v-else class="ai-empty">暂无 AI 提示，可点「重新分析」补一次</div>
+
+          <div class="ai-disclaimer">AI 只做提示，不参与通过/驳回</div>
+        </div>
       </div>
       <template #footer>
         <el-button @click="detailDialogVisible = false">关闭</el-button>
@@ -213,9 +262,10 @@
 </template>
 
 <script setup>
-import { ref, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { listVideos, deleteVideo, hideVideo, unhideVideo, approveVideo, rejectVideo, approveVideos, getVideoDetail, createPreviewTicket } from '../../api/admin'
+import { listVideos, deleteVideo, hideVideo, unhideVideo, approveVideo, rejectVideo, approveVideos, getVideoDetail, createPreviewTicket, rerunAiAudit, listAuditRules } from '../../api/admin'
+import { parseHint, hintTag, isAnalyzing } from '../../utils/reviewHint'
 
 const videos = ref([])
 const keyword = ref('')
@@ -251,6 +301,147 @@ const previewUrl = ref('')
 const previewLoading = ref(false)
 const previewError = ref(false)
 const previewMeta = ref(null)
+
+// AI 审核提示：列表列与详情弹窗都走 reviewHint.js 里的展示规则
+// 正在重新分析的视频 id（null=空闲）。按 id 记而不是共享布尔：弹窗切到 B 时，
+// A 的请求还没回来，不能把 A 的 loading 显示在 B 上。
+const aiLoadingId = ref(null)
+// 规则 id → 规则正文，详情弹窗里给「命中规则」tag 做 tooltip
+const ruleContents = ref({})
+
+/**
+ * 列表行的 hint 解析结果缓存（key=videos 数组本身）。
+ * 表格每次渲染都会调 aiTag/aiTooltip N 次，不缓存就要对同一行反复 JSON.parse。
+ */
+const hintByVideo = computed(() => {
+  const map = new Map()
+  for (const row of videos.value) map.set(row.id, parseHint(row.reviewHint))
+  return map
+})
+
+/** 当前详情弹窗那条视频是否正在重新分析 */
+const aiLoadingDetail = computed(
+  () => aiLoadingId.value != null && detail.value != null && aiLoadingId.value === detail.value.id
+)
+
+/** 列表行 → 解析后的 hint（后端把 review_hint 存成 JSON 字符串） */
+function aiHintOf(row) {
+  if (!row) return null
+  return hintByVideo.value.has(row.id) ? hintByVideo.value.get(row.id) : parseHint(row.reviewHint)
+}
+
+/** 列表列 tag：无提示但还在 2 分钟分析窗口内时显示「分析中」 */
+function aiTag(row) {
+  return hintTag(aiHintOf(row), isAnalyzing(row))
+}
+
+/** 列表列 tooltip：有理由看首条理由，降级提示看具体原因 */
+function aiTooltip(row) {
+  const hint = aiHintOf(row)
+  if (!hint) return isAnalyzing(row) ? 'AI 分析中，请稍候' : ''
+  if (hint.degraded) return degradedText(hint.degradedReason)
+  const reasons = normalizeReasons(hint.reasons)
+  return reasons.length ? reasons[0] : (hint.suggestion || '')
+}
+
+// 降级原因 → 中文说明。in-flight 只是还没等到结果，不能显示成「不可用」
+const DEGRADED_TEXT = {
+  'in-flight': '分析中，请稍候',
+  'ai-unavailable': 'AI 提示不可用：AI 服务未配置、超时或被限流，可点「重新分析」重试',
+  'bad-json': 'AI 提示不可用：模型返回格式异常，可点「重新分析」重试',
+  'unexpected': 'AI 提示不可用：分析过程出现异常，可点「重新分析」重试'
+}
+
+function degradedText(reason) {
+  return DEGRADED_TEXT[reason] || 'AI 提示不可用，可点「重新分析」重试'
+}
+
+/** 理由统一成字符串数组（后端存字符串，兼容对象写法），最多展示 3 条 */
+function normalizeReasons(list) {
+  if (!Array.isArray(list)) return []
+  return list
+    .map(item => (typeof item === 'string' ? item : (item && (item.text || item.reason || item.quote)) || ''))
+    .filter(Boolean)
+    .slice(0, 3)
+}
+
+// 详情弹窗的 AI 区块：detailHint 由 detail.reviewHint 派生，重新分析后写回即可
+const detailHint = computed(() => parseHint(detail.value && detail.value.reviewHint))
+const detailAiAnalyzing = computed(() => (detail.value ? isAnalyzing(detail.value) : false))
+const detailAiTag = computed(() => hintTag(detailHint.value, detailAiAnalyzing.value))
+const detailReasons = computed(() => normalizeReasons(detailHint.value && detailHint.value.reasons))
+const detailRuleRefs = computed(() => {
+  const refs = detailHint.value && detailHint.value.ruleRefs
+  return Array.isArray(refs) ? refs.slice(0, 3) : []
+})
+
+function riskLevelText(level) {
+  if (level === 'low') return '低风险'
+  if (level === 'medium') return '中风险'
+  if (level === 'high') return '高风险'
+  return '—'
+}
+
+function ruleTooltip(ref) {
+  const content = ruleContents.value[ref.ruleId]
+  return content ? '规则 #' + ref.ruleId + '：' + content : (ref.title || '规则 #' + ref.ruleId)
+}
+
+function formatElapsed(ms) {
+  if (ms == null) return '—'
+  return ms < 1000 ? ms + ' ms' : (ms / 1000).toFixed(1) + ' s'
+}
+
+/** 拉规则正文给「命中规则」tag 做 tooltip（规则可能刚被编辑，每次打开详情取最新的） */
+async function loadRuleContents() {
+  try {
+    const res = await listAuditRules()
+    const map = {}
+    for (const rule of res.data || []) map[rule.id] = rule.content
+    ruleContents.value = map
+  } catch (e) { /* 拿不到正文不影响审核主流程，tooltip 退化成规则标题 */ }
+}
+
+/**
+ * 详情弹窗「重新分析」：同步等模型，把最新 hint 写回 detail 并刷新列表列。
+ *
+ * 请求发出后用户可能关掉弹窗、或切到另一条视频的详情；所以回来时用 videoId 对账：
+ * 当前弹窗已经不是这条视频，就直接丢弃结果（不写 detail、不弹 toast），loading 也按 id 归位。
+ */
+async function rerunAiAuditDetail() {
+  const videoId = detail.value && detail.value.id
+  if (!videoId) return
+  // 记下重跑前的时间戳：后端对「内容与规则都没变」的视频会直接沿用上次结果（不烧模型），
+  // 这时前后 at 相同，要如实告诉用户"没重算"，而不是让他以为按钮坏了。
+  const prevAt = detailHint.value ? detailHint.value.at : null
+  aiLoadingId.value = videoId
+  try {
+    const res = await rerunAiAudit(videoId)
+    // 期间切到别的视频了：结果只回写列表，不动当前弹窗
+    const stillViewing = detail.value != null && detail.value.id === videoId
+    if (stillViewing) {
+      const hint = res.data
+      detail.value.reviewHint = hint ? JSON.stringify(hint) : null
+      if (hint && hint.degraded && hint.degradedReason === 'in-flight') {
+        ElMessage.info('分析中，请稍候')
+      } else if (hint && hint.degraded) {
+        ElMessage.warning(degradedText(hint.degradedReason))
+      } else if (hint && prevAt && hint.at === prevAt) {
+        ElMessage.info('内容与规则都没变，沿用上次分析结果')
+      } else {
+        ElMessage.success('已重新分析')
+      }
+    }
+    fetchVideos()
+  } catch (e) {
+    // 超时 / 网络失败：拦截器这次是 silent 的，按「AI 提示不可用」文案提示（与降级展示一致）
+    if (detail.value != null && detail.value.id === videoId) {
+      ElMessage.warning(degradedText('ai-unavailable'))
+    }
+  } finally {
+    if (aiLoadingId.value === videoId) aiLoadingId.value = null
+  }
+}
 
 // 多选：只有待审核的视频可以被勾选，用于批量通过
 const selectedRows = ref([])
@@ -336,6 +527,8 @@ async function handleView(row) {
     detail.value = res.data
     detailDialogVisible.value = true
     loadPreviewTicket(row.id)
+    // 规则正文只用来给「命中规则」tag 做 tooltip，失败了不影响弹窗
+    loadRuleContents()
   } catch (err) {
     // 错误已在拦截器处理
   }
@@ -374,6 +567,7 @@ watch(detailDialogVisible, (open) => {
     previewUrl.value = ''
     previewMeta.value = null
     previewError.value = false
+    aiLoadingId.value = null
   }
 })
 
@@ -583,6 +777,77 @@ onMounted(() => {
 
 .detail-alert {
   margin-bottom: 0;
+}
+
+/* AI 审核提示区块：独立边框卡片，和审核状态视觉上分开 */
+.ai-block {
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 6px;
+  padding: 12px 16px;
+  background: var(--el-fill-color-lighter);
+}
+
+.ai-block-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.ai-block-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.ai-block-head .el-button {
+  margin-left: auto;
+}
+
+.ai-row {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.8;
+}
+
+.ai-label {
+  color: var(--el-text-color-secondary);
+  flex-shrink: 0;
+}
+
+.ai-gap {
+  margin-left: 12px;
+}
+
+.ai-reasons {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.ai-rule-tag {
+  margin-right: 6px;
+}
+
+.ai-meta {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+.ai-empty {
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
+  line-height: 1.8;
+}
+
+.ai-disclaimer {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--el-border-color-lighter);
+  font-size: 12px;
+  color: var(--el-text-color-placeholder);
 }
 
 /* 审核预览播放器：在弹窗里直接看片，便于判断画质/内容 */

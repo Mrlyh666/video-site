@@ -9,7 +9,7 @@
 |---|---|
 | 前端 | Vue 3.5（`<script setup>`）· Vite 5 · Vue Router · Pinia · Axios · Element Plus · Vitest + jsdom |
 | 后端 | Spring Boot 3.5.9 · Spring Security + jjwt 0.12.6 · Spring WebSocket · MyBatis-Plus 3.5.17 · Caffeine 3.1.8 · JCodec 0.2.5 |
-| 数据库 | MySQL 8（`video_site` 库，14 张表） |
+| 数据库 | MySQL 8（`video_site` 库，16 张表） |
 | 部署 | Docker Compose（backend + nginx）· Nginx 反代 · 服务器 `192.168.1.101:8080` |
 
 ## 2. 目录结构
@@ -17,10 +17,13 @@
 ```
 backend/src/main/java/com/videosite/
 ├── controller/    14 个 REST Controller（见 docs/api.md）
-├── service/       16 个服务类（Auth/Video/Upload/Comment/Danmaku/Like/Collect/Follow/Message/Notification/Collection/User/Admin/BanStatus/PreviewTicket 等）
-├── mapper/        14 个 MyBatis-Plus Mapper（接口 + @Select 自定义 SQL）
-├── entity/        14 个实体（与 14 张表一一对应）
-├── dto/           33 个请求/响应 DTO
+├── service/       17 个领域服务类（Video/ChunkedUpload/VideoMetadata/Admin/AuditRule/User/
+│                  Comment/Danmaku/Like/Collect/Collection/Follow/Message/Notification/BanStatus/PreviewTicket/UploadCleanup）
+│   └── ai/        AI 组件与异常类（ChatClient · EmbeddingClient · AiTransport/JdkHttpTransport · RerankClient ·
+│                  HybridRanker · VideoEmbeddingService · AiSuggestService · AiAuditService · AiUnavailableException）
+├── mapper/        16 个 MyBatis-Plus Mapper（接口 + @Select 自定义 SQL）
+├── entity/        16 个实体（与 16 张表一一对应）
+├── dto/           35 个请求/响应 DTO
 ├── common/        JwtUtil · Result 统一返回 · GlobalExceptionHandler · ReviewStatus 审核状态常量
 ├── config/        SecurityConfig · JwtAuthenticationFilter · WebSocketConfig · WebConfig（静态资源）·
 │                  MybatisPlusConfig（分页/乐观锁）· CacheConfig（Caffeine）· AsyncConfig · VideoSchemaMigration
@@ -32,16 +35,16 @@ backend/src/main/resources/
 └── static/                                  线上包内的前端 dist（构建时拷入）
 
 frontend/src/
-├── views/         11 个用户端页面 + views/admin/ 5 个管理端页面
+├── views/         10 个用户端页面 + views/admin/ 6 个管理端页面（dashboard/users/videos/comments/audit-rules/login）
 ├── components/    AppLayout · AppHeader · AppSidebar · AdminLayout · VideoCard · DanmakuLayer · danmakuUtils
 ├── api/           request.js（axios 实例 + 拦截器）+ 8 个业务模块（video/upload/social/collection/danmaku/notification/search/admin）
 ├── stores/        user · admin · ws
 ├── composables/   useDanmakuSettings · useVideoVolume · useSearchHistory
-└── utils/         highlight.js（关键词高亮切分）等
+└── utils/         highlight.js（关键词高亮切分）· reviewHint.js（AI 审核提示解析与文案）
 
 deploy/            docker-compose.yml · docker-deploy.sh · nginx.conf / nginx-docker.conf · 备份脚本
 scripts/           verify.ps1（前后端一键验收）· new-chapter-worktree.sh
-dev-notes/         按章节的开发记录（ch01–ch23），历史决策与踩坑的原始出处
+dev-notes/         按章节的开发记录（ch01–ch26），历史决策与踩坑的原始出处
 ```
 
 ## 3. 分层与依赖方向
@@ -59,7 +62,7 @@ Controller (HTTP/JSON) ──→ Service (业务 + 事务) ──→ Mapper (MyB
 - Service 之间可互相调用，但**不要形成环**（`CommentService` → `NotificationService` → `WsHandler` 是单向的）。
 - 跨模块读数据优先走各自的 Service 方法（如 `VideoService.getVideoDetail`），不要直接注入别人的 Mapper。
 
-## 4. 五条关键链路
+## 4. 六条关键链路
 
 ### 4.1 认证（JWT）
 
@@ -102,6 +105,7 @@ Controller (HTTP/JSON) ──→ Service (业务 + 事务) ──→ Mapper (MyB
 - 公开列表/搜索/推荐只取 `review_status=APPROVED AND is_hidden=0 AND is_deleted=0`；详情接口对非作者按同样规则过滤。
 - 审核动作记录 `reviewer_id`/`reviewed_at`/`review_reason`，并给作者发 `video_approved`/`video_rejected`/`video_hidden` 通知。
 - **预览播放**：管理员/作者调 `POST /api/admin/videos/{id}/preview-ticket` 或 `POST /api/videos/{id}/preview-ticket` 拿一次性 ticket（Caffeine 5 分钟），`GET /api/videos/{id}/stream?ticket=...` 才放行未审核视频。
+- **AI 审核提示（ch26，旁挂）**：视频进入 `PENDING` 时会异步写一列 `videos.review_hint`（JSON 文本），管理端展示"风险等级/理由/疑似命中规则/建议动作"。它**不参与状态流转**，也不出现在公开接口里；链路见 §4.6。
 
 ### 4.5 封禁处置（封禁用户 → 内容怎么处理）
 
@@ -114,19 +118,33 @@ Controller (HTTP/JSON) ──→ Service (业务 + 事务) ──→ Mapper (MyB
 
 `unbanUser` 只恢复 `hidden_by='BAN'` 的视频与 `hidden_by_ban=1` 的评论/弹幕；管理员手动下架（`hidden_by='ADMIN'`）的不会被解封恢复，`unhideVideo` 也会拒绝 `BAN` 来源（提示"作者仍在封禁中"）。
 
+### 4.6 AI 审核辅助（`service/ai/AiAuditService.java`，ch26）
+
+**只提示、不自动判**：AI 结果写进 `videos.review_hint`（旁挂列），审核状态机一行不动。三个入口：
+
+1. **自动**：`VideoService.finalizeVideo`（上传完成）与 `resubmitVideo`（作者重新提交）把视频置 `PENDING` 后，**最后一步**（缩略图/时长回填、合集校验之后）调 `aiAuditService.schedule(videoId)`；有事务则 `afterCommit` 再排。线程池是独立的 `aiAuditExecutor`（core 2 / max 4 / queue 100 / CallerRunsPolicy），不与缩略图/时长回填的元数据任务池抢线程。
+2. **手动**：`POST /api/admin/videos/{id}/ai-audit`（管理员）在请求线程里同步跑完一次、落库并返回最新 hint；前端对该请求单独放宽到 60s 超时。
+3. **规则库**：`/api/admin/audit-rules` 增删改查 + 启用开关，**启用上限 30 条**；每次变更清规则向量缓存。
+
+一次分析的顺序：读启用规则（`ORDER BY id LIMIT 30`）→ 算 `rulesVersion = 启用数:最大id:最大updatedAt` → **内容 hash + 版本双去重**（都相同直接复用已存提示，不调模型）→ 同视频 in-flight 去重（`ConcurrentHashMap`，撞车返回已存值或 `in-flight` 降级）→ 标题+简介走 `EmbeddingClient`（bge-m3）与规则向量算余弦（阈值 `0.30`，取 top3）→ `ChatClient` 强 JSON 三值判定 → 白名单化解析（`riskLevel` 三值、`suggestion` 二值、`reasons` ≤3 条每条 ≤60 字、`ruleRefs` 只接受本轮实际命中的 id）→ 只写 `review_hint` 一列（`LambdaUpdateWrapper.set(...)`）。
+
+降级：模型未配置/超时/返回不可解析，一律写 `degraded=true` + `degradedReason`（`ai-unavailable`／`bad-json`／`unexpected`／`in-flight`），`riskLevel=null`、建议固定「人工重点看」，**上传与审核流程零影响**。模型超时由 `ai.connect-timeout-seconds=5` / `ai.read-timeout-seconds=30` 控制。
+
 ## 5. 启动与数据库迁移
 
 - 无 Flyway。**DDL 变更必须同时改 `schema.sql`（新库）和 `VideoSchemaMigration.run()`（已有库，启动时幂等执行）**。
 - `VideoSchemaMigration`（`config/VideoSchemaMigration.java:32`）当前 run() 里有 **12 个加列/回填步骤 + 10 个索引创建**：videos 的 is_deleted / is_hidden / hide_reason / hidden_by / review_status / review_reason / reviewer_id / reviewed_at、comments/danmaku 的 hidden_by_ban、users 的 is_banned、video_uploads 的 collection_id（其中 review_status 含存量回填 APPROVED 与默认值修改）；索引含 danmaku、video_uploads、notifications 以及 videos 的 4 个排序索引 + idx_videos_review。
+- ch24 起还有两张「建表」步骤：`video_embeddings`（AI 向量检索）、`audit_rules`（ch26 审核规则库，建表后灌 12 条种子规则，幂等）；ch26 另给 videos 加了旁挂列 `review_hint`。加列/建表都抽成了通用 `addColumnIfNotExists(table,column,ddl)` / `createTableIfNotExists(table,ddl)`——先查 `information_schema` 再决定是否执行 DDL。
 - 顺序：加列（ADD COLUMN）→ 存量回填（如 review_status 回填 APPROVED）→ 改默认值 → 加索引；每步独立 try/catch，失败只 warn 不阻断启动。
 - 新库首次部署时手工 `mysql < schema.sql`；已有库靠启动迁移，**不要**在部署脚本里重复导 schema（会覆盖数据）。
 
 ## 6. 前端结构
 
-- 路由：`frontend/src/router/index.js`。用户端路由在 `AppLayout` 内（首页/搜索/视频/投稿/私信/通知/收藏/个人主页/合集/登录/注册），管理端 5 页在 `AdminLayout` 内，`meta.requiresAuth` / `meta.requiresAdmin` 由全局前置守卫处理跳转。
+- 路由：`frontend/src/router/index.js`。用户端路由在 `AppLayout` 内（首页/搜索/视频/投稿/私信/通知/收藏/个人主页/合集/登录/注册），管理端 6 页在 `AdminLayout` 内（`/admin/dashboard|users|videos|comments|audit-rules` + 登录页），`meta.requiresAuth` / `meta.requiresAdmin` 由全局前置守卫处理跳转。
 - 状态：`stores/user.js`（token/用户信息/登录登出）、`stores/admin.js`、`stores/ws.js`（连接、消息分发、未读数）。
-- 请求：`api/request.js` 统一 baseURL `/api`、注入 token、401 清理登录态并跳登录、错误统一 `ElMessage.error`。
+- 请求：`api/request.js` 统一 baseURL `/api`、注入 token、401 清理登录态并跳登录、错误统一 `ElMessage.error`（带 `silent: true` 的请求不弹，如 AI 重跑）。
 - 组件：`AppLayout`（顶栏+侧边栏+`<router-view>`）、`AdminLayout`、`VideoCard`、`DanmakuLayer`（弹幕渲染）。
+- 工具：`utils/reviewHint.js`（ch26，把 `review_hint` JSON 翻成 tag/文案，含「分析中／不可用」推断）。
 - 视频播放器 `views/VideoPlayer.vue` 是最大单文件（弹幕层、播放控制、音量/弹幕设置、作者预览态）。
 
 ## 7. 部署形态

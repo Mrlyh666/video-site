@@ -54,7 +54,7 @@ request.interceptors.response.use(
         localStorage.removeItem('username')
         window.location.href = '/login'
       }
-    } else {
+    } else if (!error.config?.silent) {
       ElMessage.error(error.message || '网络错误')
     }
     return Promise.reject(error)

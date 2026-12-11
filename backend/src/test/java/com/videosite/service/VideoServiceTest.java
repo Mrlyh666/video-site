@@ -4,15 +4,23 @@ import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.videosite.common.VideoDurationProbe;
 import com.videosite.dto.RecommendResponse;
 import com.videosite.dto.VideoDetailResponse;
 import com.videosite.dto.VideoListResponse;
 import com.videosite.dto.VideoUploadResponse;
+import com.videosite.entity.AuditRule;
 import com.videosite.entity.User;
 import com.videosite.entity.Video;
+import com.videosite.mapper.AuditRuleMapper;
 import com.videosite.mapper.UserMapper;
 import com.videosite.mapper.VideoMapper;
+import com.videosite.service.ai.AiAuditService;
+import com.videosite.service.ai.ChatClient;
+import com.videosite.service.ai.EmbeddingClient;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -20,11 +28,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.core.io.Resource;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -34,6 +45,8 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.*;
 
@@ -58,6 +71,23 @@ class VideoServiceTest {
     @Mock
     private CollectionService collectionService;
 
+    @Mock
+    private AiAuditService aiAuditService;
+
+    // 以下 4 个 mock 只被「时长回填先于 AI 判定」那条集成式单测用到：
+    // 该用例用真实的 VideoMetadataService + AiAuditService，只把外部 IO（模型、向量、探针）替换成桩。
+    @Mock
+    private ChatClient chatClient;
+
+    @Mock
+    private EmbeddingClient embeddingClient;
+
+    @Mock
+    private AuditRuleMapper auditRuleMapper;
+
+    @Mock
+    private VideoDurationProbe durationProbe;
+
     @TempDir
     Path tempDir;
 
@@ -69,6 +99,8 @@ class VideoServiceTest {
     static void initTableInfo() {
         MapperBuilderAssistant assistant = new MapperBuilderAssistant(new MybatisConfiguration(), "");
         TableInfoHelper.initTableInfo(assistant, Video.class);
+        // AiAuditService.loadEnabledRules() 用 LambdaQueryWrapper 查规则表，列名解析同样要有 TableInfo
+        TableInfoHelper.initTableInfo(assistant, AuditRule.class);
     }
 
     private VideoService videoService;
@@ -76,7 +108,16 @@ class VideoServiceTest {
     @BeforeEach
     void setUp() {
         lenient().when(cacheManager.getCache("recommendations")).thenReturn(cache);
-        videoService = new VideoService(videoMapper, userMapper, collectionService, videoMetadataService, tempDir.toString(), cacheManager);
+        videoService = new VideoService(videoMapper, userMapper, collectionService, videoMetadataService,
+                tempDir.toString(), cacheManager, aiAuditService);
+    }
+
+    /** 事务同步是 ThreadLocal 状态，用过的测试必须清掉，避免影响后续用例。 */
+    @AfterEach
+    void clearTransactionSynchronization() {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
     }
 
     // ===== finalizeVideo tests (Task 2, Chapter 11: 分片上传合并入库) =====
@@ -896,5 +937,170 @@ class VideoServiceTest {
                 () -> videoService.resubmitVideo(1L, 2L));
         assertEquals("只有被驳回的视频才能重新提交审核", e.getMessage());
         verify(videoMapper, never()).update(any(), any());
+    }
+
+    // ===== 第二十六章：上传/重提后调度 AI 审核提示（只写 review_hint，不阻塞主流程） =====
+
+    /** 造一个可提交的合并文件，并让 insert 回填视频 ID。 */
+    private void prepareFinalizeFile(String name, long videoId) throws IOException {
+        Path mergedFile = tempDir.resolve(name);
+        Files.write(mergedFile, "video-data".getBytes());
+        doAnswer(invocation -> {
+            Video v = invocation.getArgument(0);
+            v.setId(videoId);
+            return 1;
+        }).when(videoMapper).insert(any(Video.class));
+    }
+
+    @Test
+    @DisplayName("finalizeVideo 在事务提交后才调度 AI 审核提示")
+    void test_finalizeVideo_schedulesAiAuditAfterCommit() throws IOException {
+        prepareFinalizeFile("merged-after-commit.mp4", 42L);
+
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            videoService.finalizeVideo(
+                    tempDir.resolve("merged-after-commit.mp4"), "test.mp4", "标题", "简介", 1L, null);
+
+            // 事务还没提交：不能已经触发 AI（否则回滚就白烧一次模型）
+            verify(aiAuditService, never()).schedule(any());
+
+            TransactionSynchronizationManager.getSynchronizations()
+                    .forEach(TransactionSynchronization::afterCommit);
+
+            verify(aiAuditService).schedule(42L);
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    @Test
+    @DisplayName("finalizeVideo 事务回滚时不调度 AI 审核提示")
+    void test_finalizeVideo_rollbackDoesNotScheduleAiAudit() throws IOException {
+        prepareFinalizeFile("merged-rollback.mp4", 43L);
+
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            videoService.finalizeVideo(
+                    tempDir.resolve("merged-rollback.mp4"), "test.mp4", "标题", "简介", 1L, null);
+
+            TransactionSynchronizationManager.getSynchronizations()
+                    .forEach(sync -> sync.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK));
+
+            verify(aiAuditService, never()).schedule(any());
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    @Test
+    @DisplayName("没有事务同步时 finalizeVideo 直接异步调度 AI 审核提示")
+    void test_finalizeVideo_withoutTransactionSchedulesImmediately() throws IOException {
+        prepareFinalizeFile("merged-no-tx.mp4", 44L);
+
+        videoService.finalizeVideo(
+                tempDir.resolve("merged-no-tx.mp4"), "test.mp4", "标题", "简介", 1L, null);
+
+        verify(aiAuditService).schedule(44L);
+    }
+
+    @Test
+    @DisplayName("resubmitVideo 在事务提交后才调度 AI 审核提示")
+    void test_resubmitVideo_schedulesAiAuditAfterCommit() {
+        Video video = new Video();
+        video.setId(7L);
+        video.setUploaderId(2L);
+        video.setIsDeleted(0);
+        video.setReviewStatus("REJECTED");
+        when(videoMapper.selectById(7L)).thenReturn(video);
+        when(videoMapper.update(isNull(), any(LambdaUpdateWrapper.class))).thenReturn(1);
+
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            videoService.resubmitVideo(7L, 2L);
+
+            verify(aiAuditService, never()).schedule(any());
+
+            TransactionSynchronizationManager.getSynchronizations()
+                    .forEach(TransactionSynchronization::afterCommit);
+
+            verify(aiAuditService).schedule(7L);
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    /**
+     * 复审问题 1 的回归：AI 判定必须排在"时长元数据回填"之后。
+     * <p>
+     * 用真实的 {@link VideoMetadataService} 和 {@link AiAuditService}（只桩掉模型/向量/时长探针），
+     * 模拟真实 DB：{@code selectById} 返回的对象在 {@code updateById} 之后才带上 duration。
+     * 断言 {@code videoMapper.updateById(时长)} 先于 {@code chatClient.complete}，且 prompt 里是真实时长。
+     */
+    @Test
+    @DisplayName("finalizeVideo：时长回填（updateById）先于 AI 判定，prompt 带真实时长")
+    void test_finalizeVideo_metadataBackfillBeforeAiAudit() throws IOException {
+        Path mergedFile = tempDir.resolve("merged-with-duration.mp4");
+        Files.write(mergedFile, "video-data".getBytes());
+        doAnswer(invocation -> {
+            Video v = invocation.getArgument(0);
+            v.setId(100L);
+            return 1;
+        }).when(videoMapper).insert(any(Video.class));
+
+        // 模拟库里的那一行：只有元数据 update 落库之后，重新 select 才看得到 duration
+        Video stored = new Video();
+        stored.setId(100L);
+        stored.setTitle("标题");
+        stored.setDescription("简介");
+        when(videoMapper.selectById(100L)).thenReturn(stored);
+        doAnswer(invocation -> {
+            Video update = invocation.getArgument(0);
+            if (update.getDuration() != null) {
+                stored.setDuration(update.getDuration());
+            }
+            return 1;
+        }).when(videoMapper).updateById(any(Video.class));
+
+        when(durationProbe.probe(any())).thenReturn(12);
+        when(chatClient.complete(anyString(), anyString()))
+                .thenReturn("{\"riskLevel\":\"low\",\"suggestion\":\"通过\",\"reasons\":[],\"ruleRefs\":[]}");
+
+        VideoMetadataService realMetadata = new VideoMetadataService(videoMapper, durationProbe, tempDir.toString());
+        AiAuditService realAudit = new AiAuditService(chatClient, embeddingClient, auditRuleMapper,
+                videoMapper, new ObjectMapper(), "test-model");
+        VideoService service = new VideoService(videoMapper, userMapper, collectionService, realMetadata,
+                tempDir.toString(), cacheManager, realAudit);
+
+        service.finalizeVideo(mergedFile, "test.mp4", "标题", "简介", 1L, null);
+
+        // 顺序：先把时长写库，再拿库里的记录去调模型
+        InOrder inOrder = inOrder(videoMapper, chatClient);
+        inOrder.verify(videoMapper).updateById(argThat((Video v) -> v.getId() != null && v.getDuration() != null));
+        inOrder.verify(chatClient).complete(anyString(), anyString());
+
+        // 内容：prompt 里是真实时长，而不是「未知」
+        ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
+        verify(chatClient).complete(anyString(), prompt.capture());
+        assertTrue(prompt.getValue().contains("时长：12 秒"),
+                "prompt 必须带真实时长，实际为：" + prompt.getValue());
+        assertFalse(prompt.getValue().contains("时长：未知"),
+                "时长已回填，prompt 不应再写「未知」：" + prompt.getValue());
+    }
+
+    @Test
+    @DisplayName("finalizeVideo 合集归属校验失败时不调度 AI 审核（异常抛出前绝不排程）")
+    void test_finalizeVideo_collectionValidationFailureDoesNotScheduleAiAudit() throws IOException {
+        prepareFinalizeFile("merged-bad-collection.mp4", 45L);
+        doThrow(new IllegalArgumentException("合集不存在或不属于该用户"))
+                .when(collectionService).addVideoToCollection(45L, 9L, 1L);
+
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> videoService.finalizeVideo(
+                        tempDir.resolve("merged-bad-collection.mp4"), "test.mp4", "标题", "简介", 1L, 9L));
+
+        assertEquals("合集不存在或不属于该用户", e.getMessage());
+        // 视频已插库但请求失败：AI 不能在抛错之前就烧掉一次模型调用
+        verify(aiAuditService, never()).schedule(any());
     }
 }

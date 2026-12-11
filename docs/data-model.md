@@ -1,6 +1,6 @@
 # 数据模型
 
-> 库 `video_site`，14 张表，DDL 以 `backend/src/main/resources/schema.sql` 为准。
+> 库 `video_site`，16 张表，DDL 以 `backend/src/main/resources/schema.sql` 为准。
 > **改结构时必须同时改 `schema.sql` 和 `config/VideoSchemaMigration.java`**（无 Flyway，已有库靠启动迁移）。
 
 ## 关系总览
@@ -15,6 +15,8 @@ users 1───N collect_groups 1───N video_collects
 users 1───N collections    1───N video_collections (视频单归属)
 users 1───N video_uploads  (upload_id 唯一；video_id 指回 videos)
 videos 1───N comments / danmaku / video_likes / video_collects / video_collections / notifications
+videos 1───1 video_embeddings  (视频向量，ch24；AI 搜索用)
+audit_rules                   (独立表，无外键，AI 审核规则库，ch26)
 admins（独立表，无外键）
 ```
 
@@ -54,6 +56,7 @@ admins（独立表，无外键）
 | review_status | `PENDING` 待审核 / `APPROVED` 已通过 / `REJECTED` 已驳回（历史数据回填 APPROVED；NULL 视同公开） |
 | review_reason | 驳回原因 |
 | reviewer_id / reviewed_at | 审核人、审核时间（审核痕迹） |
+| review_hint | **ch26 旁挂列**：AI 审核提示 JSON（TEXT，可空）。`riskLevel/suggestion/reasons/ruleRefs/contentHash/rulesVersion/model/at/elapsedMs/degraded/degradedReason`；`degraded=true` 时 `riskLevel=null`。**不参与审核状态流转**，只在管理端透出（公开接口不返回） |
 
 索引：`created_at`、`views`、`likes`、`duration`（首页四种排序）、`review_status`（待审核队列）。
 
@@ -99,6 +102,26 @@ admins（独立表，无外键）
 
 索引 `(user_id,file_md5)`、`(status)`。
 
+### video_embeddings（视频向量，ch24）
+| 字段 | 说明 |
+|---|---|
+| video_id | 主键 = videos.id（`ON DELETE CASCADE`） |
+| model / dim | 生成该向量的模型名与维度（bge-m3 → 1024） |
+| vec | JSON 数组形式的 float 向量（已归一化），不接向量库 |
+| updated_at | 重新向量化时自动更新 |
+
+### audit_rules（AI 审核规则库，ch26）
+| 字段 | 说明 |
+|---|---|
+| id | 主键 |
+| title | 规则短名（≤100 字），管理端列表与提示里展示 |
+| content | 规则正文（喂给模型的原话，≤2000 字） |
+| category | 分类，默认 `general`（medical/ad/originality/…） |
+| enabled | 1 启用 / 0 停用；**只有启用的规则参与向量检索**，启用上限 30 条 |
+| created_at / updated_at | `updated_at` 参与 `rulesVersion`（`启用数:最大id:最大updatedAt`）→ **必须由 MySQL 自动维护，代码里不要回写**（踩过：`updateById` 回写整行会让它不前进，见 pitfalls 8.3） |
+
+迁移首次启动灌 12 条种子规则（按 `title` 判重，幂等），其中「正常技术教程」是白样本锚点。规则改动后需在管理端对具体视频点「重新分析」才会重算，旧提示靠 `rulesVersion` 自动失效。
+
 ## 状态语义速查
 
 | 需求 | 条件 |
@@ -108,9 +131,13 @@ admins（独立表，无外键）
 | 待审核队列 | `review_status='PENDING'` |
 | 公开评论/弹幕 | `hidden_by_ban=0`（且在公开视频下） |
 | 可播放 | 公开视频直接放；否则需要 preview-ticket（作者/管理员） |
+| AI 提示已生成 | `review_hint IS NOT NULL`（与审核状态无关；`degraded=true` 也算已生成，只是没有风险等级） |
+| AI 提示可信 | `review_hint` 的 `contentHash` 与当前标题/简介重算一致、且 `rulesVersion` 与当前启用规则一致（否则视为过期，需重跑） |
 
 ## 迁移记录（VideoSchemaMigration，启动时幂等执行）
 
 review_status / review_reason / reviewer_id / reviewed_at / is_deleted / is_hidden / hide_reason / hidden_by（videos）、hidden_by_ban（comments/danmaku）、is_banned（users）、collection_id（video_uploads）、以及首页排序 4 个索引 + `idx_videos_review`。
 
-> 验证迁移是否生效：看启动日志「数据库迁移完成/跳过：…」；查列：`SHOW COLUMNS FROM videos LIKE 'review%';`
+后续章节追加：`video_embeddings` 建表（ch24）、`videos.review_hint` 加列 + `audit_rules` 建表 + 12 条种子规则（ch26，按 title 判重幂等）。
+
+> 验证迁移是否生效：看启动日志「数据库迁移完成/跳过：…」；查列：`SHOW COLUMNS FROM videos LIKE 'review%';`；ch26 另查 `SHOW COLUMNS FROM videos LIKE 'review_hint';`、`SELECT COUNT(*) FROM audit_rules;`（应为 12）。

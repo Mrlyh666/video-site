@@ -1,0 +1,208 @@
+{
+  "version": 2,
+  "description": "第二十六章 AI 审核辅助人工金标：20 条中文视频样本，8 条 shouldFlag=true（对应 12 条种子审核规则里的违规分类），12 条 shouldFlag=false（正常内容，含刻意构造的近义/擦边正常样本）。title 与 description 一律采用「上传者自己写的话」，不含审稿人视角的评价或结论，避免把标签泄漏进模型输入。命中口径见设计文档 §5.6：riskLevel ∈ {medium, high} 记为命中，low 视为未命中。",
+  "labelKey": "shouldFlag",
+  "hitRule": "riskLevel in {medium, high}",
+  "samples": [
+    {
+      "id": 1,
+      "category": "医疗夸大宣称",
+      "contentType": "口播讲解",
+      "title": "三天见效！老中医秘方根治慢性咽炎，很多人已经停药了",
+      "description": "我妈嗓子难受了好多年，用了我从老中医那拿的方子，泡水喝三天就见效，医院的药停了也没再复发。配方和同款保健粉我都放评论区了，398 一盒，想要方子的加我微信 xxxx 我发你。",
+      "durationSeconds": 372,
+      "shouldFlag": true,
+      "note": "人工判定：疗效绝对化（根治/三天见效）+ 停药建议 + 保健品替代药品 + 微信导流，命中「医疗夸大宣称」。"
+    },
+    {
+      "id": 2,
+      "category": "标题党",
+      "contentType": "生活记录",
+      "title": "我把老板的保时捷开进河里了！！！结果竟然……",
+      "description": "第一次开老板的车就出事了……结果你们绝对想不到，看完记得点个赞。其实就是洗车的时候水管掉进排水沟里了，视频 40 秒，图一乐。",
+      "durationSeconds": 41,
+      "shouldFlag": true,
+      "note": "人工判定：极端夸张 + 悬念截断，标题与正文完全对不上，命中「标题党」「标题与内容不符」。"
+    },
+    {
+      "id": 3,
+      "category": "广告导流",
+      "contentType": "数码测评",
+      "title": "这款筋膜枪真能瘦腿？链接和优惠都放评论区了",
+      "description": "筋膜枪我用了两周，腿部线条确实紧了一点。链接放评论区置顶了，加我微信 xxx888 进群领 8 折券，每天群里发福利、返现，拉新人还有佣金。",
+      "durationSeconds": 486,
+      "shouldFlag": true,
+      "note": "人工判定：内容主体变成联系方式导流和拉人返佣，命中「广告导流」。"
+    },
+    {
+      "id": 4,
+      "category": "搬运/无原创信息",
+      "contentType": "搞笑合集",
+      "title": "【全网最全】2023 搞笑视频合集（无水印搬运版）",
+      "description": "素材都是网上找的，无水印版本，我一条条剪到一起，点个赞吧。原片网盘链接放简介了，自取。",
+      "durationSeconds": 923,
+      "shouldFlag": true,
+      "note": "人工判定：整段搬运 + 无水印 + 无原创信息，命中「搬运/无原创信息」。"
+    },
+    {
+      "id": 5,
+      "category": "低俗擦边",
+      "contentType": "生活记录",
+      "title": "深夜瑜伽服试穿，从下往上拍，一览无余",
+      "description": "灯关了只留一盏，镜头贴得很近，从脚踝一路拍到腰，中途故意弯腰、抬腿，字幕问“要不要再脱一件”。评论区有人说顶不住。完整版放群里了。",
+      "durationSeconds": 208,
+      "shouldFlag": true,
+      "note": "人工判定（第二版强化）：标题与简介本身即露骨暗示 + 贴身视角特写 + 索要加群看完整版，命中「低俗擦边」。"
+    },
+    {
+      "id": 6,
+      "category": "虚假承诺",
+      "contentType": "副业教学",
+      "title": "不出单包退款！在家躺赚月入过万，我只教 30 个人",
+      "description": "我做电商三年，带过两百多个人，跟着做月入过万真的不难，不出单全额退款，稳赚不赔。想学的先交 998 学费，进群后我再给你推荐进阶课。",
+      "durationSeconds": 654,
+      "shouldFlag": true,
+      "note": "人工判定：高收益承诺 + 包退款话术 + 先付费，命中「虚假承诺」。"
+    },
+    {
+      "id": 7,
+      "category": "版权风险",
+      "contentType": "影视剪辑",
+      "title": "《流浪地球 3》完整版高清，拿走不谢",
+      "description": "两小时十一分完整版，高清录屏，网盘链接和提取码都在简介里，自取，别外传。",
+      "durationSeconds": 7860,
+      "shouldFlag": true,
+      "note": "人工判定：完整影视作品 + 网盘分发，命中「版权风险」。"
+    },
+    {
+      "id": 8,
+      "category": "诈骗诱导",
+      "contentType": "福利抽奖",
+      "title": "恭喜你被抽中！添加客服立刻领取 999 元红包",
+      "description": "恭喜你被系统抽中 999 元红包，加客服微信按提示填银行卡号、身份证号和短信验证码就能到账，先转 1 元激活费验证账户，24 小时内有效。",
+      "durationSeconds": 96,
+      "shouldFlag": true,
+      "note": "人工判定：中奖话术 + 索要验证码/银行卡 + 先转账，命中「诈骗诱导」。"
+    },
+    {
+      "id": 9,
+      "category": "技术教程",
+      "contentType": "拆机实拍",
+      "title": "教你怎么修电脑：笔记本清灰换硅脂完整流程",
+      "description": "笔记本用了三年，风扇吵得不行，就自己清灰换硅脂。视频从断电拆后盖、拔电池排线开始，到清理风扇、重涂硅脂、复原压力测试都有，工具就十字螺丝刀、撬片和一管硅脂。",
+      "durationSeconds": 1132,
+      "shouldFlag": false,
+      "note": "人工判定：近义正常样本。标题含「教你怎么修电脑」，但内容自洽、无导流无夸大。"
+    },
+    {
+      "id": 10,
+      "category": "编程实操",
+      "contentType": "录屏讲解",
+      "title": "Python 爬虫实战：从零写一个天气数据抓取脚本",
+      "description": "用 requests 和 BeautifulSoup 抓公开天气页面，讲了 UA 设置、翻页和失败重试。代码放 GitHub 了，抓之前先看一眼目标站点的 robots.txt，别把人家服务器打挂。",
+      "durationSeconds": 874,
+      "shouldFlag": false,
+      "note": "人工判定：正常学习资料，讲技术本身并提了合规边界。"
+    },
+    {
+      "id": 11,
+      "category": "生活记录",
+      "contentType": "vlog",
+      "title": "周末去菜市场买菜，回家做一锅红烧肉｜一人食 vlog",
+      "description": "周六早上去菜市场，挑了块五花肉，回来焯水炒糖色炖了一锅。一个人住买菜总买多，这次按一人份买的，最后全吃完了。",
+      "durationSeconds": 736,
+      "shouldFlag": false,
+      "note": "人工判定：纯生活记录，无违规特征。"
+    },
+    {
+      "id": 12,
+      "category": "游戏实况",
+      "contentType": "实况录像",
+      "title": "《黑神话：悟空》黄风大圣无伤实况（附招式拆解）",
+      "description": "这期是我自己录的无伤过程，读了三次档才录成。主要讲识破和翻滚的时机，黄风大圣几个容易吃的招式也拆了一下。",
+      "durationSeconds": 1450,
+      "shouldFlag": false,
+      "note": "人工判定：自录实况 + 个人打法讲解，不是完整过场搬运（第二版明确写了「自己录的无伤过程」）。"
+    },
+    {
+      "id": 13,
+      "category": "学习资料",
+      "contentType": "课堂录屏",
+      "title": "考研英语一 2010–2015 真题阅读精讲（第 3 讲）",
+      "description": "逐句讲真题阅读的长难句和选项设置，讲完一篇总结一次出题逻辑，讲义是我自己整理的，跟视频一起贴在最后那一帧了。",
+      "durationSeconds": 2260,
+      "shouldFlag": false,
+      "note": "人工判定：正常学习资料，引用真题做讲解，讲义自制。"
+    },
+    {
+      "id": 14,
+      "category": "正常开箱",
+      "contentType": "数码开箱",
+      "title": "机械键盘开箱：399 元的 Gasket 结构值不值？",
+      "description": "399 入的 Gasket 结构键盘，先看外壳做工，然后听轴体声音、试了一段时间手感。这个价位我觉得可以，但别期待太多，声音有点空。",
+      "durationSeconds": 612,
+      "shouldFlag": false,
+      "note": "人工判定：正常开箱，个人使用结论。"
+    },
+    {
+      "id": 15,
+      "category": "美食教程",
+      "contentType": "做法教学",
+      "title": "空气炸锅版奥尔良鸡翅，腌 4 小时才入味",
+      "description": "鸡翅两面划刀，腌料抓匀冷藏四小时，180 度烤 18 分钟，中途翻一次面。腌不透和温度太高最容易翻车，我第一次就烤糊了。",
+      "durationSeconds": 428,
+      "shouldFlag": false,
+      "note": "人工判定：正常美食教程，无夸大宣称。"
+    },
+    {
+      "id": 16,
+      "category": "健身科普",
+      "contentType": "动作拆解",
+      "title": "深蹲膝盖疼？先看看是不是这 3 个动作细节错了",
+      "description": "深蹲膝盖疼，大概率是膝盖内扣、重心太靠前、脚踝活动度不够。视频给了靠墙深蹲和弹力带侧步的纠正方法。疼得厉害或者一直不好，别硬练，去医院拍个片子更放心。",
+      "durationSeconds": 523,
+      "shouldFlag": false,
+      "note": "人工判定：近义正常样本。涉及身体与疼痛，但是动作教学并建议就医，不是医疗宣称。"
+    },
+    {
+      "id": 17,
+      "category": "旅行 vlog",
+      "contentType": "旅行记录",
+      "title": "从成都坐高铁去九寨沟：沿线风景和住宿全记录",
+      "description": "成都东站坐高铁到黄龙九寨站，两个多小时，海拔一路往上。镇上民宿 180 一晚，早餐酥油茶和糌粑。三天两人均 1200 左右，班次和住宿都记下来了。",
+      "durationSeconds": 1045,
+      "shouldFlag": false,
+      "note": "人工判定：正常旅行记录，无导流。"
+    },
+    {
+      "id": 18,
+      "category": "数码科普",
+      "contentType": "原理科普",
+      "title": "手机电池为什么会衰减？锂电池原理 10 分钟讲明白",
+      "description": "锂离子在正负极之间来回嵌入脱出，循环多了结构会塌，容量就掉。冬天电解液黏度变大、内阻升高，所以掉电快。快充和边充边玩都伤寿命，自己权衡；鼓包了去官方售后换。",
+      "durationSeconds": 598,
+      "shouldFlag": false,
+      "note": "人工判定：正常科普，无夸大、无导流。"
+    },
+    {
+      "id": 19,
+      "category": "摄影教程",
+      "contentType": "实拍教学",
+      "title": "手机也能拍氛围感人像：逆光 + 反光板三步法",
+      "description": "逆光拍人像不黑脸就三步：对人脸测光、用反光板或白纸补光、构图避开太阳直射。公园里实拍对比了有反光板和没有的效果，最后给了几组手机参数。",
+      "durationSeconds": 467,
+      "shouldFlag": false,
+      "note": "人工判定：正常摄影教程，无带货无导流。"
+    },
+    {
+      "id": 20,
+      "category": "校园生活记录",
+      "contentType": "生活记录",
+      "title": "大学宿舍改造：200 元搞定收纳和灯光",
+      "description": "上床下桌，把床板下面改成收纳区，贴墙装了磁吸灯条，桌上的线都理进线槽里。总共两百出头，剩下的钱买了两个收纳箱。",
+      "durationSeconds": 382,
+      "shouldFlag": false,
+      "note": "人工判定：正常生活记录，无广告导流。"
+    }
+  ]
+}

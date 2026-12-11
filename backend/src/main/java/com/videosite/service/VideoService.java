@@ -12,6 +12,7 @@ import com.videosite.entity.User;
 import com.videosite.entity.Video;
 import com.videosite.mapper.UserMapper;
 import com.videosite.mapper.VideoMapper;
+import com.videosite.service.ai.AiAuditService;
 import com.videosite.service.ai.HybridRanker;
 import com.videosite.service.ai.VideoEmbeddingService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,6 +22,8 @@ import org.springframework.cache.annotation.Cacheable;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -51,6 +54,7 @@ public class VideoService {
     private final UserMapper userMapper;
     private final CollectionService collectionService;
     private final VideoMetadataService videoMetadataService;
+    private final AiAuditService aiAuditService;
     private final String uploadPath;
     private final CacheManager cacheManager;
     private final HybridRanker hybridRanker = new HybridRanker();
@@ -64,19 +68,28 @@ public class VideoService {
     public VideoService(VideoMapper videoMapper, UserMapper userMapper, CollectionService collectionService,
                         VideoMetadataService videoMetadataService,
                         @Value("${video.upload-path:uploads/videos/}") String uploadPath,
-                        CacheManager cacheManager) {
+                        CacheManager cacheManager,
+                        AiAuditService aiAuditService) {
         this.videoMapper = videoMapper;
         this.userMapper = userMapper;
         this.collectionService = collectionService;
         this.videoMetadataService = videoMetadataService;
         this.uploadPath = uploadPath;
         this.cacheManager = cacheManager;
+        this.aiAuditService = aiAuditService;
     }
 
     /**
      * 将已合并的视频文件完成入库（第十一章：分片上传合并流程复用）。
-     * 校验扩展名 → 生成唯一文件名并移动到存储目录 → 生成缩略图 → 插入 Video 实体 → 清除推荐缓存。
+     * 校验扩展名 → 生成唯一文件名并移动到存储目录 → 插入 Video 实体 → 触发缩略图/时长回填
+     * → 合集归属校验 → 清除推荐缓存 → 触发 AI 审核提示。
      * 替代旧的单文件 uploadVideo，由 ChunkedUploadService.merge 调用。
+     * <p>
+     * <b>事务与 AI 调度</b>：本方法<b>没有</b> {@code @Transactional}（上传路径不加事务是既定决策，
+     * 避免把文件移动/大事务绑在一起）。因此 AI 审核提示是<b>best-effort</b>：排在时长回填触发、
+     * 合集归属校验（会抛错）之后，任何前置步骤失败都不会白烧一次模型；调度本身异步且吞异常，
+     * 不影响上传结果、也不会回滚已入库的视频。合集校验失败时视频已入库（无事务的既有语义），
+     * 但不会触发 AI 分析。
      *
      * @param mergedFile       已合并的临时视频文件路径
      * @param originalFilename 原始文件名（用于推导扩展名）
@@ -139,7 +152,12 @@ public class VideoService {
             recCache.clear();
         }
 
-        // 6. 返回响应
+        // 6. AI 审核提示（第二十六章）：放在时长回填触发与合集校验之后——既保证 prompt 能拿到
+        //    刚探测到的时长，也保证前面的步骤抛错时不会白烧一次模型。只写 review_hint，
+        //    异步执行且吞异常，不影响上传结果；上传路径没有事务，所以这里是 best-effort 立即排程。
+        scheduleAiAuditAfterCommit(video.getId());
+
+        // 7. 返回响应
         VideoUploadResponse response = new VideoUploadResponse();
         response.setVideoId(video.getId());
         response.setFilename(relativePath);
@@ -290,6 +308,9 @@ public class VideoService {
                 .eq(Video::getId, videoId)
                 .set(Video::getReviewStatus, ReviewStatus.PENDING)
                 .set(Video::getReviewReason, null));
+
+        // 重新进入待审核后同样异步调度 AI 提示（事务提交后才触发）
+        scheduleAiAuditAfterCommit(videoId);
     }
 
     /**
@@ -611,6 +632,38 @@ public class VideoService {
         org.springframework.cache.Cache recCache = cacheManager.getCache("recommendations");
         if (recCache != null) {
             recCache.clear();
+        }
+    }
+
+    /**
+     * 触发 AI 审核提示（第二十六章）。
+     * <p>
+     * 上传完成 / 重新提交两条链路都写 {@code review_status=PENDING}，AI 提示只是旁挂字段：
+     * <ul>
+     *   <li><b>有事务时等提交</b>：事务回滚时 {@code afterCommit} 不会执行，避免「库还没落地就去分析」；
+     *       目前只有 {@code resubmitVideo} 带 {@code @Transactional}，上传路径没有事务，走下面的兜底分支；</li>
+     *   <li><b>无事务立即排程</b>：没有事务同步（上传路径 / 直接调用 / 单测）时直接异步调度，
+     *       此时是 <b>best-effort</b>——调度失败或分析失败都不影响调用方结果，也不回滚任何数据；</li>
+     *   <li><b>失败不影响主流程</b>：{@link AiAuditService#schedule(Long)} 自身 @Async 且吞掉所有异常；</li>
+     *   <li><b>线程池满不丢任务</b>：{@code aiAuditExecutor} 的拒绝策略是 CallerRunsPolicy，队列满时
+     *       退化为在调用线程同步跑完（预期行为：这次响应会被拖慢，但审核任务不会丢）。</li>
+     * </ul>
+     * <p>
+     * 调用点约定：上传/重提路径必须在<b>所有可能抛错的步骤之后</b>（合集归属校验、时长回填触发等），
+     * 否则前面的步骤失败时已经白烧一次模型。
+     *
+     * @param videoId 视频 ID（可能为 null，schedule 内部会跳过）
+     */
+    private void scheduleAiAuditAfterCommit(Long videoId) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    aiAuditService.schedule(videoId);
+                }
+            });
+        } else {
+            aiAuditService.schedule(videoId);
         }
     }
 }

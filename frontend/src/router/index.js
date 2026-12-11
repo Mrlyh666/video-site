@@ -89,6 +89,11 @@ const routes = [
         path: 'comments',
         name: 'AdminComments',
         component: () => import('../views/admin/AdminComments.vue')
+      },
+      {
+        path: 'audit-rules',
+        name: 'AdminAuditRules',
+        component: () => import('../views/admin/AdminAuditRules.vue')
       }
     ]
   }

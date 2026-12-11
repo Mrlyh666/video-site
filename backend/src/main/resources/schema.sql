@@ -231,3 +231,30 @@ CREATE TABLE IF NOT EXISTS video_embeddings (
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     FOREIGN KEY (video_id) REFERENCES videos(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ===== 第二十六章：AI 审核辅助 =====
+-- 审核规则库：规则正文参与向量检索，命中后注入 AI 提示词；AI 只提示，不改变审核状态
+CREATE TABLE IF NOT EXISTS audit_rules (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    title VARCHAR(100) NOT NULL COMMENT '规则短名，如"标题与内容不符"',
+    content TEXT NOT NULL COMMENT '规则正文（喂给模型的原话）',
+    category VARCHAR(32) DEFAULT 'general' COMMENT '规则分类',
+    enabled TINYINT NOT NULL DEFAULT 1 COMMENT '是否参与检索 0停用 1启用',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 迁移：videos 追加 AI 审核提示列（旁挂字段，不参与审核状态流转）
+-- 本文件每次启动都会执行（spring.sql.init.mode=always），因此必须幂等：
+-- 先查 information_schema 再决定是否 ALTER，列已存在时执行 SELECT 1。
+SET @videos_review_hint_exists = (
+    SELECT COUNT(*) FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'videos'
+      AND COLUMN_NAME = 'review_hint'
+);
+SET @videos_review_hint_ddl = IF(@videos_review_hint_exists = 0,
+    'ALTER TABLE videos ADD COLUMN review_hint TEXT NULL COMMENT ''AI 审核提示（JSON，旁挂字段，不参与审核状态流转）''',
+    'SELECT 1');
+PREPARE videos_review_hint_stmt FROM @videos_review_hint_ddl;
+EXECUTE videos_review_hint_stmt;
+DEALLOCATE PREPARE videos_review_hint_stmt;

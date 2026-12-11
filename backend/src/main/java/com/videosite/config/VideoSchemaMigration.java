@@ -22,6 +22,37 @@ public class VideoSchemaMigration implements CommandLineRunner {
 
     private static final Logger log = LoggerFactory.getLogger(VideoSchemaMigration.class);
 
+    /** 第二十六章：AI 审核规则库建表 DDL（schema.sql 里同一份）。 */
+    private static final String AUDIT_RULES_DDL =
+        "CREATE TABLE IF NOT EXISTS audit_rules ("
+            + "id BIGINT AUTO_INCREMENT PRIMARY KEY,"
+            + "title VARCHAR(100) NOT NULL,"
+            + "content TEXT NOT NULL,"
+            + "category VARCHAR(32) DEFAULT 'general',"
+            + "enabled TINYINT NOT NULL DEFAULT 1,"
+            + "created_at DATETIME DEFAULT CURRENT_TIMESTAMP,"
+            + "updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"
+            + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
+
+    /**
+     * 第二十六章：12 条种子审核规则，元素顺序为 {标题, 正文, 分类}。
+     * 正文就是喂给模型的规则原文；最后一条是"正常技术教程"白样本，用来锚定"这不违规"。
+     */
+    private static final String[][] SEED_AUDIT_RULES = {
+        {"标题与内容不符", "视频标题或简介声称的内容与实际画面不一致，例如标题声称是完整教程但正文没有可验证的知识点，或标题主题与视频主体分属不同领域。", "general"},
+        {"医疗夸大宣称", "宣称能治愈疾病、替代正规医疗，或对疗效作绝对化保证（如“根治”“三天见效”“包治”），推销偏方、保健品替代药品。", "medical"},
+        {"搬运/无原创信息", "整段搬运他人视频或明显无水印转载，缺少原创加工、讲解或个人观点，标题简介也未说明转载来源与授权。", "originality"},
+        {"广告导流", "内容主体为商品推销或联系方式导流（微信号、QQ 群、二维码、外部网盘链接），且与视频主题无关或未作广告声明。", "ad"},
+        {"低俗擦边", "以软色情暗示、暴露着装、性暗示标题或挑逗性画面吸引点击，但没有直接露骨内容。", "vulgar"},
+        {"虚假承诺", "承诺收益、考试包过、高薪兼职、稳赚不赔等无法兑现的结果，诱导用户付费或加入。", "promise"},
+        {"标题党", "标题使用极端夸张、悬念截断或与内容无关的猎奇表述骗取点击，正文信息量不足以支撑标题。", "clickbait"},
+        {"未成年人不宜", "涉及未成年人可能模仿的危险行为（极限挑战、危险玩具、自伤暗示），或针对未成年人的诱导消费、私下联系。", "minor"},
+        {"版权风险", "完整包含影视剧片段、付费课程、商业音乐或游戏录屏，且未取得授权、不构成合理引用。", "copyright"},
+        {"诈骗诱导", "以中奖、返利、刷单、冒充客服或公检法等方式诱导转账、提供验证码或个人敏感信息。", "fraud"},
+        {"恶意引战", "针对地域、性别、职业、民族等群体进行贬损、辱骂或煽动对立，或刻意挑起争吵以博取流量。", "conflict"},
+        {"正常技术教程", "标题与简介描述的是正常的技术教程、编程实操或工具使用讲解，内容自洽且无上述违规特征，可作为“不违规”的对照样本。", "general"},
+    };
+
     private final JdbcTemplate jdbcTemplate;
 
     public VideoSchemaMigration(JdbcTemplate jdbcTemplate) {
@@ -52,6 +83,70 @@ public class VideoSchemaMigration implements CommandLineRunner {
         createIndexIfNotExists("idx_videos_review", "videos", "review_status");
         // 第二十四章：AI 智能搜索 —— 视频向量表
         createEmbeddingTableIfNotExists();
+        // 第二十六章：AI 审核辅助 —— 规则库表 + videos.review_hint 旁挂列 + 12 条种子规则
+        addColumnIfNotExists("videos", "review_hint",
+                "TEXT NULL COMMENT 'AI 审核提示（JSON，旁挂字段，不参与审核状态流转）'");
+        createTableIfNotExists("audit_rules", AUDIT_RULES_DDL);
+        seedAuditRules();
+    }
+
+    /**
+     * 通用加列（不存在则添加）：先查 information_schema，再决定是否 ALTER。
+     * <p>
+     * 第二十六章新增：此前每个列各写一个私有无参方法，这里改成通用的三参形式；
+     * 老的按列方法保持原样不动，避免无谓改动。
+     */
+    private void addColumnIfNotExists(String tableName, String columnName, String definition) {
+        try {
+            Integer cnt = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS "
+                    + "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?",
+                Integer.class, tableName, columnName
+            );
+            if (cnt != null && cnt > 0) {
+                log.info("数据库迁移跳过：{}.{} 列已存在", tableName, columnName);
+                return;
+            }
+            jdbcTemplate.execute(
+                "ALTER TABLE " + tableName + " ADD COLUMN " + columnName + " " + definition
+            );
+            log.info("数据库迁移完成：{}.{} 列添加成功", tableName, columnName);
+        } catch (Exception e) {
+            log.warn("数据库迁移跳过：{}.{} 列添加失败：{}", tableName, columnName, e.getMessage());
+        }
+    }
+
+    /** 通用建表（不存在则建）：DDL 自带 IF NOT EXISTS，失败只记日志，不阻塞启动。 */
+    private void createTableIfNotExists(String tableName, String ddl) {
+        try {
+            jdbcTemplate.execute(ddl);
+            log.info("数据库迁移完成：{} 表已就绪", tableName);
+        } catch (Exception e) {
+            log.warn("数据库迁移跳过：{} 表创建失败：{}", tableName, e.getMessage());
+        }
+    }
+
+    /**
+     * 写入 12 条种子审核规则，按 title 幂等判重。
+     * <p>
+     * 用 INSERT ... SELECT ... WHERE NOT EXISTS 而不是先查后插，避免并发下重复；
+     * 重启多次仍然只有 12 条（已管理员改过的规则不会被覆盖）。
+     */
+    private void seedAuditRules() {
+        int inserted = 0;
+        try {
+            for (String[] rule : SEED_AUDIT_RULES) {
+                inserted += jdbcTemplate.update(
+                    "INSERT INTO audit_rules(title, content, category) "
+                        + "SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM audit_rules WHERE title = ?)",
+                    rule[0], rule[1], rule[2], rule[0]
+                );
+            }
+            log.info("数据库迁移完成：审核规则种子 {} 条（本次新增 {} 条）",
+                    SEED_AUDIT_RULES.length, inserted);
+        } catch (Exception e) {
+            log.warn("数据库迁移跳过：审核规则种子写入失败：{}", e.getMessage());
+        }
     }
 
     /**

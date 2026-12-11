@@ -5,13 +5,17 @@ import com.videosite.common.Result;
 import com.videosite.dto.AdminLoginRequest;
 import com.videosite.dto.AdminLoginResponse;
 import com.videosite.dto.AdminStatsResponse;
+import com.videosite.dto.AuditRuleRequest;
 import com.videosite.dto.HideVideoRequest;
 import com.videosite.dto.VideoBatchReviewRequest;
+import com.videosite.entity.AuditRule;
 import com.videosite.entity.Comment;
 import com.videosite.entity.User;
 import com.videosite.entity.Video;
 import com.videosite.service.AdminService;
+import com.videosite.service.AuditRuleService;
 import com.videosite.service.PreviewTicketService;
+import com.videosite.service.ai.AiAuditService;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -22,6 +26,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -34,10 +39,17 @@ public class AdminController {
 
     private final AdminService adminService;
     private final PreviewTicketService previewTicketService;
+    private final AuditRuleService auditRuleService;
+    private final AiAuditService aiAuditService;
 
-    public AdminController(AdminService adminService, PreviewTicketService previewTicketService) {
+    public AdminController(AdminService adminService,
+                           PreviewTicketService previewTicketService,
+                           AuditRuleService auditRuleService,
+                           AiAuditService aiAuditService) {
         this.adminService = adminService;
         this.previewTicketService = previewTicketService;
+        this.auditRuleService = auditRuleService;
+        this.aiAuditService = aiAuditService;
     }
 
     /**
@@ -126,6 +138,30 @@ public class AdminController {
     @GetMapping("/videos/{id}")
     public Result<Video> videoDetail(@PathVariable Long id) {
         return Result.success(adminService.getVideoDetail(id));
+    }
+
+    /**
+     * 视频管理 - 重新分析 AI 审核提示（第二十六章）。
+     * <p>
+     * 在<b>请求线程内同步执行</b>（不是 {@code @Async}）：载入视频 → 规则检索 → 调模型 → 把结果落库到
+     * {@code videos.review_hint} → 返回最新提示。因为要等模型，单次可能耗时数秒，前端按普通请求处理。
+     * <ul>
+     *   <li>同一视频已有一份判定在跑时，直接返回库里已存的提示（没有则 {@code degraded=true}、
+     *       {@code degradedReason="in-flight"} 的降级值），不重复调模型；</li>
+     *   <li>AI 不可用 / 调用失败：返回 {@code degraded=true} 的提示，不报错；</li>
+     *   <li>视频不存在：抛 {@link IllegalArgumentException("视频不存在")}，由
+     *       {@code GlobalExceptionHandler} 转成 {@code Result.error(message)}（HTTP 200 + code=500，
+     *       与 {@code GET /api/videos/{id}} 等既有接口一致，见 {@code docs/api.md} 错误约定）。</li>
+     * </ul>
+     * <p>
+     * 权限：{@code /api/admin/**} 在 SecurityConfig 里统一要求 ROLE_ADMIN，仅管理员可调用。
+     *
+     * @param videoId 视频 ID
+     * @return 最新的 AI 审核提示
+     */
+    @PostMapping("/videos/{videoId}/ai-audit")
+    public Result<AiAuditService.AuditHint> rerunAiAudit(@PathVariable Long videoId) {
+        return Result.success(aiAuditService.rerun(videoId));
     }
 
     /**
@@ -225,6 +261,56 @@ public class AdminController {
     @DeleteMapping("/comments/{id}")
     public Result<Void> deleteComment(@PathVariable Long id) {
         adminService.deleteComment(id);
+        return Result.success();
+    }
+
+    // ===== 审核规则维护（第二十六章 AI 审核辅助）=====
+
+    /**
+     * 审核规则 - 列表。返回全部规则（含已停用），供管理端规则维护页展示。
+     */
+    @GetMapping("/audit-rules")
+    public Result<List<AuditRule>> listAuditRules() {
+        return Result.success(auditRuleService.list());
+    }
+
+    /**
+     * 审核规则 - 新增。默认启用；启用规则超过 30 条时报业务错误。
+     */
+    @PostMapping("/audit-rules")
+    public Result<AuditRule> createAuditRule(@RequestBody AuditRuleRequest request) {
+        return Result.success(auditRuleService.create(request));
+    }
+
+    /**
+     * 审核规则 - 编辑标题 / 正文 / 分类（不动启用状态）。
+     */
+    @PutMapping("/audit-rules/{id}")
+    public Result<AuditRule> updateAuditRule(@PathVariable Long id, @RequestBody AuditRuleRequest request) {
+        return Result.success(auditRuleService.update(id, request));
+    }
+
+    /**
+     * 审核规则 - 启用 / 停用。启用方向受 30 条上限约束。
+     * <p>
+     * {@code enabled} 声明为非必填再手动校验：缺参时抛业务异常，而不是让 Spring 抛
+     * {@code MissingServletRequestParameterException} 落到全局兜底"服务器内部错误"。
+     */
+    @PutMapping("/audit-rules/{id}/enabled")
+    public Result<AuditRule> setAuditRuleEnabled(@PathVariable Long id,
+                                                 @RequestParam(required = false) Boolean enabled) {
+        if (enabled == null) {
+            throw new IllegalArgumentException("enabled 不能为空");
+        }
+        return Result.success(auditRuleService.setEnabled(id, enabled));
+    }
+
+    /**
+     * 审核规则 - 删除。规则不存在返回业务错误。
+     */
+    @DeleteMapping("/audit-rules/{id}")
+    public Result<Void> deleteAuditRule(@PathVariable Long id) {
+        auditRuleService.delete(id);
         return Result.success();
     }
 }

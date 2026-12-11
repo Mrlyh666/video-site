@@ -169,7 +169,48 @@
 ### 7.2 测试数据没清理
 - **对策**：造数据用固定前缀；测完删干净并写进汇报（AGENTS.md §6）。曾造过 4 条视频 + 3 条通知 + 私信测试记录。
 
-## 八、工具与环境
+## 八、AI 能力（ch24 搜索 / ch25 建议 / ch26 审核）
+
+### 8.1 慢模型绝不能挂在上传/审核主链路上
+- **现象**：接上模型后「上传完成」响应从 200ms 变成 10s+，个别请求直接超时。
+- **原因**：对话走阿里云百炼（单次实测 8s 左右，冷启动更慢），服务器只跑容器不跑模型；同步调用等于把远程 RTT 塞进事务。
+- **对策**：一律 `@Async` + 专用线程池（ch26 的 `aiAuditExecutor`，线程名 `ai-audit-`，core 2/max 4/CallerRunsPolicy），**不要和缩略图/时长回填的元数据任务池共池**；模型不可用一律 `degraded=true` 静默降级，绝不向上抛；超时用 `ai.connect-timeout-seconds=5` / `ai.read-timeout-seconds=30`。
+
+### 8.2 axios 全局 30s 对「同步等模型」的接口不够
+- **现象**：管理端点「重新分析」，约 13s 的请求偶发 `timeout of 30000ms exceeded`，而且是英文提示。
+- **原因**：`frontend/src/api/request.js` 全局 `timeout: 30000`；重跑是在请求线程里同步跑完一次分析（可能 10~20s）。
+- **对策**：该请求单独传 `{ timeout: 60000, silent: true }`；拦截器里用 `!error.config?.silent` 守卫，避免「英文超时 + 中文兜底」双 toast。
+
+### 8.3 `updateById(整行实体)` 会让 `ON UPDATE CURRENT_TIMESTAMP` 失效 → 版本号冻结
+- **现象**：在管理端改完审核规则，点「重新分析」请求成功，但提示一点没变（被去重直接跳过）。
+- **原因**：`updateById(entity)` 把实体里读出来的旧 `created_at/updated_at` 显式写回，MySQL 不会触发 `ON UPDATE CURRENT_TIMESTAMP`，`audit_rules.updated_at` 不变；而 `rulesVersion`（`启用数:最大id:最大updatedAt`）正是靠它失效的，于是内容 hash + 版本双去重误判成「没变化」。
+- **对策**：局部更新只用 `LambdaUpdateWrapper.set(业务列).eq(id)`，**不要回写时间戳列**；单测直接渲染 SQL 断言 `set` 子句里没有 `updated_at/created_at`，并断言 `updateById` 未被调用。（顺带：MP 的 `eq` 参数是惰性塞进 `paramNameValuePairs` 的，只调 `getSqlSet()` 拿不到 id，要先 `getSqlSegment()`。）
+
+### 8.4 `@Async` 元数据回填 → AI 读到 `duration=null`
+- **现象**：prompt 里时长恒为「未知」；把调度点挪到回填之后，仍偶发「未知」。
+- **原因**：`VideoMetadataService.generateMetadata` 本身就是 `@Async`，回填完成时刻不确定（ch26 只修好了「调度不能早于触发回填」，没消除竞态）。
+- **对策**：prompt 把「时长未知」当合法输入；调度放在回填触发之后；真要强保证得改元数据回填的异步链路（回调或 AI 侧重试），那一章之前先接受偶发「未知」。
+
+### 8.5 「分析中」是前端推断，不是状态
+- **现象**：刚上传的视频 AI 列是空的，看起来像没触发；过一会儿突然出现「重点看」。
+- **原因**：服务端没有进度通道，只有内存 in-flight 标记 + 已存 hint 去重；落库前的窗口期没有可读状态。
+- **对策**：`frontend/src/utils/reviewHint.js` 里 `degradedReason==='in-flight'` → 显示「分析中」；`PENDING` + 无 hint + 距今 ≤2 分钟 → 也猜「分析中」（`ANALYZING_WINDOW_MS`）。这个 2 分钟是经验值，**不要**当状态字段用或写进接口契约。
+
+### 8.6 金标评测的标签泄漏会让 precision 虚高
+- **现象**：第一轮金标 precision=0.800，2 个假阳性都是「生活记录/旅行」类正常 vlog（判 medium）。
+- **原因**：样本简介里写了「没有广告」「不引导加群」「未取得任何授权，也不属于片段引用或影评」这类**评价性结论**——模型看到「特意强调没广告」就倒推成可疑，等于把答案念给它听。
+- **对策**：金标样本只写事实（时长、画面、有无链接），绝不写结论；改成事实描述后第二轮 FP=0（两轮数字都要如实记录在 `backend/target/audit-eval-report.txt` 与 `dev-notes/ch26-ai-audit.md`）。
+
+### 8.7 门控测试：真模型评测不能进日常门禁
+- **现象**：金标 20 条真模型跑一轮 7~9 分钟，混进 `verify.ps1` 会让人不敢提交。
+- **对策**：`@EnabledIfEnvironmentVariable(named="AI_AUDIT_EVAL", matches="true")` + `@Timeout(1800)`，只有显式 `$env:AI_AUDIT_EVAL='true'` 才跑；日常门禁里 `Skipped: 1` 是**正常**的，不是漏跑。
+
+### 8.8 「启用规则 ≤ 30 条」是 check-then-act，改规则必须清缓存
+- **现象**：并发/连续启用时可能出现第 31 条；改完规则正文但检索结果没变。
+- **原因**：先 `count` 再写，库上没有约束；规则向量在 Caffeine 里缓存 1 小时。
+- **对策**：上限校验只允许在 `AuditRuleService` 一处做（新增/编辑启用态/开关都走它），`AuditRuleService` 每次写入都 `aiAuditService.invalidateRuleCache()`；线上若正常视频被大量标「重点看」，先调 `RULE_MIN_SIMILARITY`（默认 0.30）或规则正文，别急着改 prompt。
+
+## 九、工具与环境
 
 - **`pwsh` 不存在时**：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts\verify.ps1`。
 - **DSH 文件沙箱**：本机曾出现 `windows-acl workspace grant failed`，此时写文件走 `danger-full-access` 权限模式下运行（或修 ACL）。

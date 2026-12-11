@@ -136,8 +136,14 @@
 | PUT | `/api/admin/users/{id}/ban` | 封禁：隐藏其全部视频/评论/弹幕（hidden_by=BAN），断开 WS |
 | PUT | `/api/admin/users/{id}/unban` | 解封：只恢复 BAN 来源的内容 |
 | DELETE | `/api/admin/users/{id}` | 删除用户（硬删，级联清理） |
-| GET | `/api/admin/videos` | 视频列表（reviewStatus 过滤 ← 待审核队列数据源） |
-| GET | `/api/admin/videos/{id}` | 视频详情（含审核痕迹/审核人） |
+| GET | `/api/admin/videos` | 视频列表（reviewStatus 过滤 ← 待审核队列数据源）；返回 `Video` 实体，含 `reviewHint`（AI 提示 JSON 字符串，可能为 null） |
+| GET | `/api/admin/videos/{id}` | 视频详情（含审核痕迹/审核人、`reviewHint`） |
+| POST | `/api/admin/videos/{id}/ai-audit` | **重新分析 AI 审核提示**：在请求线程内同步跑一次分析、落 `videos.review_hint` 并返回最新 hint（`riskLevel/suggestion/reasons/ruleRefs/contentHash/rulesVersion/model/at/elapsedMs/degraded/degradedReason`）。单次耗时数秒~十几秒（前端单独 60s 超时）；AI 未配置/超时/返回不可解析时**不报错**，返回 `degraded=true` 的提示；视频不存在 → `{"code":500,"message":"视频不存在"}`；同视频已有分析在跑 → 返回已存提示或 `degradedReason="in-flight"`。权限：管理员 |
+| GET | `/api/admin/audit-rules` | 审核规则库全量（**含停用**，按 id 升序）；权限：管理员 |
+| POST | `/api/admin/audit-rules` | 新增规则，body `{title(必填 ≤100 字), content(必填 ≤2000 字), category(≤32 字，默认 general)}`；默认启用。启用规则上限 30 条，超限 `{"code":500,"message":"启用规则不能超过 30 条，请先停用其它规则"}` |
+| PUT | `/api/admin/audit-rules/{id}` | 编辑规则标题/正文/分类（**不改启用状态**）；不存在 → `{"code":500,"message":"规则不存在"}` |
+| PUT | `/api/admin/audit-rules/{id}/enabled?enabled=true\|false` | 启用/停用规则；缺 `enabled` 参数 → `{"code":500,"message":"enabled 不能为空"}`；启用方向同样校验 30 条上限 |
+| DELETE | `/api/admin/audit-rules/{id}` | 删除规则 |
 | POST | `/api/admin/videos/{id}/preview-ticket` | 管理员预览任意视频的 ticket |
 | PUT | `/api/admin/videos/{id}/approve` | 审核通过 → APPROVED + 通知作者 |
 | PUT | `/api/admin/videos/approve-batch` | 批量通过（body: videoIds） |
