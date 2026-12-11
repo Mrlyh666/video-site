@@ -1,0 +1,11 @@
+{
+  "name": "dsh-bundle-videoserver",
+  "version": "0.1.0",
+  "private": true,
+  "description": "把本地 VideoSite 运维 MCP server 注册为 DSH 的 MCP 连接（配置型 bundle，无运行代码）",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

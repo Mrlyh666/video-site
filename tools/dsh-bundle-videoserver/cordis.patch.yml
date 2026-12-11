@@ -1,0 +1,14 @@
+# dsh bundle patch：把本地 VideoSite 运维 MCP server 注册为 DSH 的 MCP 连接。
+# 工具会以 mcp__videoserver__<tool> 的形式出现（如 mcp__videoserver__status）。
+# 凭证不写在这里：server 自己读 tools/mcp-videoserver/.env（已 gitignore）。
+- insert:
+    - id: mcp-videoserver
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: videoserver
+        transport: stdio
+        command: 'D:\Program Files\nodejs\node.exe'
+        args:
+          - 'D:\研究生阶段\找工作\项目\claude code\mytodo\tools\mcp-videoserver\server.mjs'
+        cwd: 'D:\研究生阶段\找工作\项目\claude code\mytodo\tools\mcp-videoserver'
+        failOnStartupError: true

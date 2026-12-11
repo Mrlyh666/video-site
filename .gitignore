@@ -48,3 +48,10 @@ Thumbs.db
 # Coverage
 backend/target/
 frontend/coverage/
+
+# Agent 工具（L2 MCP）：依赖与本地凭证/审计日志不入库
+tools/mcp-videoserver/node_modules/
+tools/mcp-videoserver/.env
+tools/mcp-videoserver/audit.log
+tools/**/__*
+tools/**/*.out
