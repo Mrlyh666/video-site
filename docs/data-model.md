@@ -1,0 +1,116 @@
+# 数据模型
+
+> 库 `video_site`，14 张表，DDL 以 `backend/src/main/resources/schema.sql` 为准。
+> **改结构时必须同时改 `schema.sql` 和 `config/VideoSchemaMigration.java`**（无 Flyway，已有库靠启动迁移）。
+
+## 关系总览
+
+```
+users 1───N videos         (videos.uploader_id, FK)
+users 1───N messages       (sender_id / receiver_id)
+users 1───N comments       (comments.user_id)
+users 1───N danmaku        (danmaku.user_id)
+users 1───N follows        (follower_id / followee_id, 唯一对)
+users 1───N collect_groups 1───N video_collects
+users 1───N collections    1───N video_collections (视频单归属)
+users 1───N video_uploads  (upload_id 唯一；video_id 指回 videos)
+videos 1───N comments / danmaku / video_likes / video_collects / video_collections / notifications
+admins（独立表，无外键）
+```
+
+## 表与关键字段
+
+### users
+| 字段 | 说明 |
+|---|---|
+| id | 主键 |
+| username | 唯一 |
+| password | BCrypt 哈希 |
+| email | 唯一 |
+| avatar | 头像 URL（`/avatars/xxx`，可空） |
+| bio | 个人简介 |
+| is_banned | 0 正常 / 1 封禁（JWT 过滤器每个请求检查，Caffeine 30s 缓存） |
+| created_at / updated_at | 自动时间戳 |
+
+> "解封剩余时间" `banLeft` 不是库字段：`UserService` 按封禁时间窗计算后返回给前端。
+
+### admins
+`id / username / password / created_at / updated_at`。管理员独立账号体系，登录发 `admin_token`（JWT role=ADMIN）。
+
+### videos
+| 字段 | 说明 |
+|---|---|
+| title / description | 标题、简介 |
+| filename / url | 存储文件名、可访问 URL（`/videos/{id}/xxx.mp4`） |
+| thumbnail | 缩略图路径（JCodec 异步生成，可能为空） |
+| uploader_id | FK → users |
+| views / likes | 播放数 / 点赞数（冗余计数，点赞在 `video_likes`） |
+| duration | 秒（JCodec 探测，可空） |
+| file_size | 字节 |
+| is_deleted | 0 / 1 软删（作者删除） |
+| is_hidden | 0 可见 / 1 已下架（管理员下架或作者封禁） |
+| hide_reason | 下架原因（上架/解封后清空） |
+| hidden_by | `ADMIN` 手动下架 / `BAN` 因作者封禁；**解封只恢复 BAN 来源** |
+| review_status | `PENDING` 待审核 / `APPROVED` 已通过 / `REJECTED` 已驳回（历史数据回填 APPROVED；NULL 视同公开） |
+| review_reason | 驳回原因 |
+| reviewer_id / reviewed_at | 审核人、审核时间（审核痕迹） |
+
+索引：`created_at`、`views`、`likes`、`duration`（首页四种排序）、`review_status`（待审核队列）。
+
+### messages
+`id / sender_id / receiver_id / content / is_read / created_at`。会话未读在 `MessageService` 里实时统计；接收者删除消息视为已读。
+
+### comments
+`id / video_id (FK CASCADE) / user_id / content / hidden_by_ban / created_at`。
+`hidden_by_ban=1` 表示因作者封禁而隐藏（不删除），解封后自动恢复。
+
+### danmaku
+`id / video_id (FK CASCADE) / user_id / content ≤500 / time_offset 毫秒 / type(scroll|top|bottom) / color / hidden_by_ban / created_at`。
+
+### video_likes
+`id / video_id / user_id / created_at`，`UNIQUE(video_id,user_id)` 防重复点赞。
+
+### collect_groups / video_collects
+- `collect_groups`：`id / user_id / name / created_at`（用户自建收藏夹）。
+- `video_collects`：`id / video_id / user_id / collect_group_id / created_at`，`UNIQUE(video_id,user_id,collect_group_id)`。
+
+### follows
+`id / follower_id / followee_id / created_at`，`UNIQUE(follower_id,followee_id)`。
+
+### notifications
+`id / receiver_id / actor_id(可空) / type / video_id(可空) / content / is_read / created_at`。
+`type`：`like / collect / follow / comment / video_hidden / video_approved / video_rejected`。
+索引 `(receiver_id,is_read)`、`(receiver_id,created_at)`。在线时经 WS `notification` 推送，离线存库。
+**字段名是 receiver_id，不是 user_id**（写 SQL 时最容易错）。
+
+### collections / video_collections
+- `collections`：`id / user_id / name / description / created_at`（UP 主自建合集）。
+- `video_collections`：`id / video_id / collection_id`，`UNIQUE(video_id)` —— **视频单归属**，加入新合集会从旧合集移出。
+
+### video_uploads（分片上传状态）
+| 字段 | 说明 |
+|---|---|
+| upload_id | 唯一标识（init 生成） |
+| user_id / file_md5 / file_name / file_size | 任务信息（秒传按 `user_id+file_md5+MERGED` 命中） |
+| chunk_size / total_chunks | 分片参数（1–50MB / 总分片数） |
+| title / description / collection_id | 视频元数据 |
+| status | `UPLOADING` / `MERGED` |
+| video_id | 合并成功后指向 videos.id |
+
+索引 `(user_id,file_md5)`、`(status)`。
+
+## 状态语义速查
+
+| 需求 | 条件 |
+|---|---|
+| 公开可见的视频 | `is_deleted=0 AND is_hidden=0 AND (review_status='APPROVED' OR review_status IS NULL)` |
+| 作者可见自己的 | 上述 + 本人为 uploader（待审核/已驳回/已下架也能看到） |
+| 待审核队列 | `review_status='PENDING'` |
+| 公开评论/弹幕 | `hidden_by_ban=0`（且在公开视频下） |
+| 可播放 | 公开视频直接放；否则需要 preview-ticket（作者/管理员） |
+
+## 迁移记录（VideoSchemaMigration，启动时幂等执行）
+
+review_status / review_reason / reviewer_id / reviewed_at / is_deleted / is_hidden / hide_reason / hidden_by（videos）、hidden_by_ban（comments/danmaku）、is_banned（users）、collection_id（video_uploads）、以及首页排序 4 个索引 + `idx_videos_review`。
+
+> 验证迁移是否生效：看启动日志「数据库迁移完成/跳过：…」；查列：`SHOW COLUMNS FROM videos LIKE 'review%';`

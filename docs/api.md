@@ -1,162 +1,173 @@
-# API 接口文档
+# 接口清单（API）
 
-## 通用说明
+> 全部接口前缀 `/api`。统一返回 `Result<T> { code, message, data }`，成功 `code=200`。
+> 权限列：**匿名** = SecurityConfig permitAll；**登录** = 需要 `Authorization: Bearer <userToken>`；**管理员** = 需要 `Bearer <adminToken>`（JWT 里 role=ADMIN）。
+> 注意：部分 GET 匿名接口带 token 时返回个性化数据（如详情里的 `liked/collected/followed`）。
+> 参数名以代码为准：分页是 **`pageNum` / `pageSize`**（不是 page/size）。
 
-- 所有接口前缀：`/api`
-- 认证方式：JWT Token（`Authorization: Bearer <token>`）
-- 响应格式：`{ code, message, data }`
-- 分页参数：`pageNum`（页码，从1开始）、`pageSize`（每页数量）
+## 认证 `AuthController` `/api/auth`
 
----
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| POST | `/api/auth/register` | 匿名 | 注册（username/password，BCrypt 存储） |
+| POST | `/api/auth/login` | 匿名 | 登录，返回 `{token, user}`；被封禁账号拒绝登录 |
+
+## 视频 `VideoController` `/api/videos`
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| GET | `/api/videos` | 匿名 | 视频列表分页 `pageNum/pageSize` |
+| GET | `/api/videos/search` | 匿名 | 关键词搜索 `keyword`（必填，>100 字符返回 400）/ `sortBy=relevance\|latest\|views`（白名单，非法值 400）/ 分页；LIKE 已转义；关键词高亮由前端做 |
+| GET | `/api/videos/recommendations` | 匿名 | 推荐列表（Caffeine 缓存，按热度/时间混合） |
+| GET | `/api/videos/{id}` | 匿名 | 详情；作者本人可看到自己未通过审核的（带 `reviewStatus/reviewReason/isHidden/hideReason`）；非作者看不到未审核/已隐藏 |
+| GET | `/api/videos/{id}/stream` | 匿名 | 视频流（支持 Range 206）；未审核/已下架视频仅凭 `?ticket=` 放行（作者/管理员预览用） |
+| POST | `/api/videos/{id}/preview-ticket` | 登录 | 作者为自己的未审核/已下架视频申请预览 ticket（5 分钟，一次性） |
+| POST | `/api/videos/{id}/resubmit` | 登录 | 作者对已驳回视频重新提交审核 → PENDING |
+| DELETE | `/api/videos/{id}` | 登录 | 作者删除自己的视频（软删 `is_deleted=1`） |
+
+## 上传 `UploadController` `/api/upload`（全部登录）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/api/upload/init` | 初始化上传（fileMD5+fileName+fileSize+title+description，可选 collectionId）；命中秒传直接返回 videoId |
+| GET | `/api/upload/verify?uploadId=` | 返回已传分片/缺失分片 |
+| POST | `/api/upload/chunk` | 上传单个分片（multipart：uploadId/chunkIndex/chunk） |
+| POST | `/api/upload/merge` | 合并分片，创建视频（PENDING），异步生成缩略图/时长 |
+
+## 评论 `CommentController` `/api/comments`
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| POST | `/api/comments` | 登录 | 发表评论（videoId/content）；视频未通过审核或已下架拒绝 |
+| GET | `/api/comments/video/{videoId}` | 匿名 | 某视频的评论列表 |
+
+## 弹幕 `DanmakuController` `/api/danmaku`
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| POST | `/api/danmaku` | 登录 | 发送弹幕（videoId/content/timeOffset/type/color）；未审核/下架拒绝 |
+| GET | `/api/danmaku/video/{videoId}` | 匿名 | 某视频的弹幕列表（按 timeOffset 排序） |
+| GET | `/api/danmaku/online-stats` | 匿名 | 在线人数统计 |
+
+## 点赞 `LikeController` `/api/likes`
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| POST | `/api/likes/{videoId}/toggle` | 登录 | 点赞/取消，返回新状态与计数；触发通知 |
+| GET | `/api/likes/{videoId}` | 登录 | 当前用户是否已赞 + 总赞数 |
+
+## 收藏 `CollectController` `/api/collects`
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| POST | `/api/collects/{videoId}/toggle` | 登录 | 收藏/取消（默认收藏夹） |
+| GET | `/api/collects/{videoId}` | 登录 | 是否已收藏 |
+| GET | `/api/collects/groups` | 登录 | 我的收藏夹列表 |
+| GET | `/api/collects/groups/for-video/{videoId}` | 登录 | 某视频在我哪些收藏夹里 |
+| POST | `/api/collects/groups` | 登录 | 新建收藏夹 |
+| DELETE | `/api/collects/groups/{groupId}` | 登录 | 删除收藏夹 |
+| GET | `/api/collects/group/{groupId}/videos` | 匿名 | 收藏夹内容 |
+| GET | `/api/collects/users/{userId}/groups` | 匿名 | 某用户的收藏夹 |
+
+## 关注 `FollowController` `/api/follows`
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| POST | `/api/follows/{userId}/toggle` | 登录 | 关注/取关；触发通知 |
+| GET | `/api/follows/{userId}` | 匿名 | 是否已关注 + 粉丝数 |
+| GET | `/api/follows/{userId}/followers` | 匿名 | 粉丝列表 |
+| GET | `/api/follows/{userId}/following` | 匿名 | 关注列表 |
+
+## 私信 `MessageController` `/api/messages`（全部登录）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/api/messages` | 发送私信（receiverId/content），落库 + WS `chat` 推送 |
+| GET | `/api/messages/{userId}` | 与某人的会话记录 |
+| GET | `/api/messages/conversations` | 会话列表（含最后一条/未读数） |
+| GET | `/api/messages/unread` | 全部未读数（`unread_{userId}` WS 推送同值） |
+| PUT | `/api/messages/read/{userId}` | 标记与某人的消息已读 |
+| DELETE | `/api/messages/{messageId}` | 删除单条（接收者删除即已读） |
+| DELETE | `/api/messages/conversation/{userId}` | 删除整个会话 |
+| GET | `/api/messages/online/{userId}` | 对方是否在线 |
+
+## 通知 `NotificationController` `/api/notifications`（全部登录）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/notifications` | 通知列表（分页） |
+| GET | `/api/notifications/unread` | 未读数 |
+| POST | `/api/notifications/{id}/read` | 单条已读 |
+| POST | `/api/notifications/read-all` | 全部已读 |
+
+## 合集 `CollectionController` `/api/collections`（全部登录）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/api/collections` | 新建合集 |
+| DELETE | `/api/collections/{collectionId}` | 删除自己的合集 |
+| GET | `/api/collections/mine` | 我的合集 |
+| GET | `/api/collections/users/{userId}` | 某用户的公开合集 |
+| GET | `/api/collections/{collectionId}` | 合集详情 |
+| GET | `/api/collections/{collectionId}/videos` | 合集内视频（按加入顺序） |
+| GET | `/api/collections/video/{videoId}` | 视频所属合集 |
+| POST | `/api/collections/videos/{videoId}` | 加入合集（单归属，会从原合集移出） |
+| POST | `/api/collections/videos/{videoId}/move` | 在合集间移动 |
+
+## 用户 `UserController` `/api/users`
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| GET | `/api/users/{id}` | 匿名 | 用户主页信息（isBanned 时附带 `banLeft` 剩余秒数） |
+| GET | `/api/users/search?keyword=` | 匿名 | 用户搜索（keyword 必填，>100 字符 400） |
+| GET | `/api/users/{id}/videos?pageNum&pageSize` | 匿名 | 某用户投稿；作者本人可见自己的待审核/已驳回（带状态字段） |
+| PUT | `/api/users/profile` | 登录 | 改昵称/简介 |
+| POST | `/api/users/avatar` | 登录 | 上传头像（multipart） |
+| DELETE | `/api/users/{id}` | 登录 | 删除账号（仅本人或管理员） |
+
+## 管理端 `AdminController` `/api/admin`（除 login 外全部管理员）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/api/admin/login` | 匿名；管理员登录（admins 表），返回 `adminToken` |
+| GET | `/api/admin/stats` | 平台统计 |
+| GET | `/api/admin/users` | 用户列表（分页 + keyword） |
+| PUT | `/api/admin/users/{id}/ban` | 封禁：隐藏其全部视频/评论/弹幕（hidden_by=BAN），断开 WS |
+| PUT | `/api/admin/users/{id}/unban` | 解封：只恢复 BAN 来源的内容 |
+| DELETE | `/api/admin/users/{id}` | 删除用户（硬删，级联清理） |
+| GET | `/api/admin/videos` | 视频列表（reviewStatus 过滤 ← 待审核队列数据源） |
+| GET | `/api/admin/videos/{id}` | 视频详情（含审核痕迹/审核人） |
+| POST | `/api/admin/videos/{id}/preview-ticket` | 管理员预览任意视频的 ticket |
+| PUT | `/api/admin/videos/{id}/approve` | 审核通过 → APPROVED + 通知作者 |
+| PUT | `/api/admin/videos/approve-batch` | 批量通过（body: videoIds） |
+| PUT | `/api/admin/videos/{id}/reject` | 驳回（body: reason 必填）→ REJECTED + 通知作者带原因 |
+| PUT | `/api/admin/videos/{id}/hide` | 下架（hidden_by=ADMIN，body: reason）→ 通知作者 |
+| PUT | `/api/admin/videos/{id}/unhide` | 上架；`hidden_by=BAN` 时拒绝 |
+| DELETE | `/api/admin/videos/{id}` | 硬删除视频（连文件） |
+| GET | `/api/admin/comments` | 评论列表（分页） |
+| DELETE | `/api/admin/comments/{id}` | 删除评论 |
 
 ## 健康检查
 
-| 方法 | 路径 | 说明 | 认证 |
+| 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
-| GET | `/api/health` | 健康检查 | 否 |
+| GET | `/api/health` | 匿名 | 健康检查（部署后验收用） |
 
-## 认证模块
+## 错误约定
 
-| 方法 | 路径 | 说明 | 认证 |
-|---|---|---|---|
-| POST | `/api/auth/register` | 用户注册 | 否 |
-| POST | `/api/auth/login` | 用户登录 | 否 |
+| 场景 | HTTP | body |
+|---|---|---|
+| 未登录 / token 过期 | 401 | `{"code":401,"message":"未登录或登录已过期"}` |
+| 无权限（非管理员访问 /api/admin/**） | 403 | `{"code":403,"message":"无权限访问"}` |
+| 被封禁用户调受保护接口 | 403 | `{"code":403,"message":"账号已被封禁"}` |
+| 资源不存在 | 404 | `{"code":404,"message":"..."}` |
+| 业务参数错误（IllegalArgumentException） | 200 | `{"code":500,"message":"..."}`（GlobalExceptionHandler 统一兜底，注意 code 仍是 500） |
+| 服务器异常 | 500 | `{"code":500,"message":"服务器内部错误"}` |
 
-## 视频模块
-
-| 方法 | 路径 | 说明 | 认证 |
-|---|---|---|---|
-| GET | `/api/videos` | 视频列表（支持 pageNum, pageSize, sortBy: latest/views/random） | 否 |
-| GET | `/api/videos/search` | 搜索视频 | 否 |
-| GET | `/api/videos/recommendations` | 推荐视频 | 否 |
-| GET | `/api/videos/{id}` | 视频详情 | 否 |
-| GET | `/api/videos/{id}/stream` | 视频流播放 | 否 |
-| DELETE | `/api/videos/{id}` | 删除视频（自己的视频） | 是 |
-
-## 用户模块
-
-| 方法 | 路径 | 说明 | 认证 |
-|---|---|---|---|
-| GET | `/api/users/{id}` | 用户详情 | 否 |
-| GET | `/api/users/search` | 搜索用户 | 否 |
-| GET | `/api/users/{id}/videos` | 用户上传的视频 | 否 |
-| PUT | `/api/users/profile` | 更新个人资料 | 是 |
-| POST | `/api/users/avatar` | 上传头像 | 是 |
-| DELETE | `/api/users/{id}` | 注销账号 | 是 |
-
-## 上传模块
-
-| 方法 | 路径 | 说明 | 认证 |
-|---|---|---|---|
-| POST | `/api/upload/init` | 初始化分片上传 | 是 |
-| GET | `/api/upload/verify` | 验证已上传分片 | 是 |
-| POST | `/api/upload/chunk` | 上传分片 | 是 |
-| POST | `/api/upload/merge` | 合并分片 | 是 |
-
-## 弹幕模块
-
-| 方法 | 路径 | 说明 | 认证 |
-|---|---|---|---|
-| POST | `/api/danmaku` | 发送弹幕 | 是 |
-| GET | `/api/danmaku/video/{videoId}` | 获取视频弹幕列表 | 否 |
-| GET | `/api/danmaku/online-stats` | 在线弹幕统计 | 否 |
-
-## 评论模块
-
-| 方法 | 路径 | 说明 | 认证 |
-|---|---|---|---|
-| POST | `/api/comments` | 发表评论 | 是 |
-| GET | `/api/comments/video/{videoId}` | 获取视频评论 | 否 |
-
-## 点赞模块
-
-| 方法 | 路径 | 说明 | 认证 |
-|---|---|---|---|
-| POST | `/api/likes/{videoId}/toggle` | 切换点赞状态 | 是 |
-| GET | `/api/likes/{videoId}` | 获取点赞状态 | 是 |
-
-## 收藏模块
-
-| 方法 | 路径 | 说明 | 认证 |
-|---|---|---|---|
-| POST | `/api/collects/{videoId}/toggle` | 切换收藏状态 | 是 |
-| GET | `/api/collects/{videoId}` | 获取收藏状态 | 是 |
-| GET | `/api/collects/groups` | 获取收藏分组列表 | 是 |
-| GET | `/api/collects/groups/for-video/{videoId}` | 获取视频所在收藏分组 | 是 |
-| POST | `/api/collects/groups` | 创建收藏分组 | 是 |
-| DELETE | `/api/collects/groups/{groupId}` | 删除收藏分组 | 是 |
-| GET | `/api/collects/group/{groupId}/videos` | 获取分组内视频 | 是 |
-| GET | `/api/collects/users/{userId}/groups` | 获取用户收藏分组 | 否 |
-
-## 关注模块
-
-| 方法 | 路径 | 说明 | 认证 |
-|---|---|---|---|
-| POST | `/api/follows/{userId}/toggle` | 切换关注状态 | 是 |
-| GET | `/api/follows/{userId}` | 获取关注状态 | 否 |
-| GET | `/api/follows/{userId}/followers` | 获取粉丝列表 | 否 |
-| GET | `/api/follows/{userId}/following` | 获取关注列表 | 否 |
-
-## 合集模块
-
-| 方法 | 路径 | 说明 | 认证 |
-|---|---|---|---|
-| POST | `/api/collections` | 创建合集 | 是 |
-| DELETE | `/api/collections/{collectionId}` | 删除合集 | 是 |
-| GET | `/api/collections/mine` | 我的合集列表 | 是 |
-| GET | `/api/collections/users/{userId}` | 用户合集列表 | 否 |
-| GET | `/api/collections/{collectionId}` | 合集详情 | 否 |
-| GET | `/api/collections/{collectionId}/videos` | 合集内视频列表 | 否 |
-| GET | `/api/collections/video/{videoId}` | 视频所在合集 | 否 |
-| POST | `/api/collections/videos/{videoId}` | 添加视频到合集 | 是 |
-| POST | `/api/collections/videos/{videoId}/move` | 移动视频到合集 | 是 |
-
-## 私信模块
-
-| 方法 | 路径 | 说明 | 认证 |
-|---|---|---|---|
-| POST | `/api/messages` | 发送私信 | 是 |
-| GET | `/api/messages/{userId}` | 与某用户的聊天记录 | 是 |
-| GET | `/api/messages/conversations` | 会话列表 | 是 |
-| GET | `/api/messages/unread` | 未读私信计数 | 是 |
-| PUT | `/api/messages/read/{userId}` | 标记会话已读 | 是 |
-| DELETE | `/api/messages/{messageId}` | 删除单条私信 | 是 |
-| DELETE | `/api/messages/conversation/{userId}` | 删除整个会话 | 是 |
-| GET | `/api/messages/online/{userId}` | 用户在线状态 | 是 |
-
-## 通知模块
-
-| 方法 | 路径 | 说明 | 认证 |
-|---|---|---|---|
-| GET | `/api/notifications` | 通知列表 | 是 |
-| GET | `/api/notifications/unread` | 未读通知计数 | 是 |
-| POST | `/api/notifications/{id}/read` | 标记通知已读 | 是 |
-| POST | `/api/notifications/read-all` | 全部标记已读 | 是 |
-
-## 管理后台模块
-
-| 方法 | 路径 | 说明 | 认证 |
-|---|---|---|---|
-| POST | `/api/admin/login` | 管理员登录 | 否 |
-| GET | `/api/admin/stats` | 统计数据 | 是 |
-| GET | `/api/admin/users` | 用户列表（支持 keyword, isBanned, 分页） | 是 |
-| PUT | `/api/admin/users/{id}/ban` | 封禁用户 | 是 |
-| PUT | `/api/admin/users/{id}/unban` | 解封用户 | 是 |
-| DELETE | `/api/admin/users/{id}` | 删除用户 | 是 |
-| GET | `/api/admin/videos` | 视频列表（支持 keyword, uploaderKeyword, isHidden, sortBy, 分页） | 是 |
-| GET | `/api/admin/videos/{id}` | 视频详情 | 是 |
-| DELETE | `/api/admin/videos/{id}` | 删除视频 | 是 |
-| PUT | `/api/admin/videos/{id}/hide` | 下架视频（含原因） | 是 |
-| PUT | `/api/admin/videos/{id}/unhide` | 恢复视频 | 是 |
-| GET | `/api/admin/comments` | 评论列表 | 是 |
-| DELETE | `/api/admin/comments/{id}` | 删除评论 | 是 |
-
----
+> 已知坑：`GET /api/users/me` 这类路径会被 `/api/users/{id}` 匹配，`id="me"` 类型转换失败 → 500。没有 `/me` 接口，用登录返回的 user 或 `/api/users/{id}`。
 
 ## WebSocket
 
-| 路径 | 说明 |
+| 端点 | 说明 |
 |---|---|
-| `/ws/chat` | 私信 WebSocket |
-| `/ws/danmaku` | 弹幕 WebSocket |
-| `/ws/notification` | 通知 WebSocket |
+| `ws://host/ws?userId=<id>` | 握手校验 userId（存在且未封禁）；消息 `{type, data}`：`danmaku` / `chat` / `notification`；下行还有 `unread_{userId}`（私信未读数） |

@@ -63,3 +63,17 @@ curl.exe -s "http://localhost:8080/api/videos?pageNum=1&pageSize=3"
 - 先说结论，再给证据（数字、日志行、文件:行号）
 - 自己引入的 bug 要明说"这是我写坏的"，不要混在"顺手修的问题"里
 - 未验证的部分明确写"未实测"，不要写成已验证
+
+## 8. 项目地图（开工必读）
+
+改任何功能之前，先按顺序读这 4 份文档，再动手：
+
+| 文档 | 内容 | 什么时候读 |
+|---|---|---|
+| [docs/architecture.md](docs/architecture.md) | 分层、5 条关键链路（认证/上传分片/WS/审核状态机/封禁处置）、启动迁移、**改动清单模板** | 每次开工 |
+| [docs/api.md](docs/api.md) | 14 个 Controller 的接口表：路径/方法/权限/参数/返回值 | 改接口或联调前 |
+| [docs/data-model.md](docs/data-model.md) | 14 张表关系、状态字段语义（review_status/is_hidden/hidden_by/ban_status） | 改表、写 SQL 前 |
+| [docs/pitfalls.md](docs/pitfalls.md) | 按模块分类的踩坑清单（现象→原因→对策） | 遇到怪问题或部署前 |
+
+历史决策与章节过程在 `dev-notes/`（ch01–ch23，按功能章节组织）。
+一句话流程：**architecture.md 定位改动点 → data-model.md 核对字段 → api.md 核对接口 → pitfalls.md 避坑 → verify.ps1 验收**。
