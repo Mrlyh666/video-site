@@ -2,6 +2,7 @@ package com.videosite.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.videosite.service.ai.AiTransport;
+import com.videosite.service.ai.ChatClient;
 import com.videosite.service.ai.EmbeddingClient;
 import com.videosite.service.ai.HybridRanker;
 import com.videosite.service.ai.JdkHttpTransport;
@@ -40,6 +41,15 @@ public class AiConfig {
                                      @Value("${ai.rerank.api-key:}") String apiKey,
                                      @Value("${ai.rerank.model:BAAI/bge-reranker-v2-m3}") String model) {
         return new RerankClient(aiTransport, new ObjectMapper(), baseUrl, apiKey, model);
+    }
+
+    @Bean
+    public ChatClient chatClient(AiTransport aiTransport,
+                                 @Value("${ai.chat.base-url:}") String baseUrl,
+                                 @Value("${ai.chat.api-key:}") String apiKey,
+                                 @Value("${ai.chat.model:}") String model,
+                                 @Value("${ai.chat.max-tokens:512}") int maxTokens) {
+        return new ChatClient(aiTransport, new ObjectMapper(), baseUrl, apiKey, model, maxTokens);
     }
 
     @Bean

@@ -2,11 +2,16 @@ package com.videosite.controller;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.videosite.common.Result;
+import com.videosite.dto.AiSuggestRequest;
 import com.videosite.dto.RecommendResponse;
 import com.videosite.dto.VideoDetailResponse;
 import com.videosite.dto.VideoListResponse;
 import com.videosite.service.PreviewTicketService;
 import com.videosite.service.VideoService;
+import com.videosite.service.ai.AiSuggestService;
+import com.videosite.service.ai.AiUnavailableException;
+import jakarta.validation.Valid;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.io.Resource;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -15,13 +20,17 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+@Slf4j
 @RestController
 @RequestMapping("/api/videos")
 public class VideoController {
@@ -35,10 +44,13 @@ public class VideoController {
 
     private final VideoService videoService;
     private final PreviewTicketService previewTicketService;
+    private final AiSuggestService aiSuggestService;
 
-    public VideoController(VideoService videoService, PreviewTicketService previewTicketService) {
+    public VideoController(VideoService videoService, PreviewTicketService previewTicketService,
+                           AiSuggestService aiSuggestService) {
         this.videoService = videoService;
         this.previewTicketService = previewTicketService;
+        this.aiSuggestService = aiSuggestService;
     }
 
     @GetMapping
@@ -88,6 +100,28 @@ public class VideoController {
     @GetMapping("/recommendations")
     public Result<RecommendResponse> recommendations() {
         return Result.success(videoService.getRecommendations());
+    }
+
+    /**
+     * 上传页「AI 建议」：根据标题/简介给出建议标签与建议简介（只返回建议，不落库）。
+     * AI 未配置或调用失败时返回空建议 + available=false，前端静默隐藏，不影响上传。
+     */
+    @PostMapping("/ai-suggest")
+    public Result<Map<String, Object>> aiSuggest(@Valid @RequestBody AiSuggestRequest request) {
+        Map<String, Object> data = new HashMap<>();
+        try {
+            AiSuggestService.Suggestion suggestion =
+                    aiSuggestService.suggest(request.getTitle(), request.getDescription());
+            data.put("suggestedTags", suggestion.tags());
+            data.put("suggestedDescription", suggestion.description());
+            data.put("available", true);
+        } catch (AiUnavailableException e) {
+            log.warn("AI 建议不可用，降级为空建议：{}", e.getMessage());
+            data.put("suggestedTags", List.of());
+            data.put("suggestedDescription", "");
+            data.put("available", false);
+        }
+        return Result.success(data);
     }
 
     @GetMapping("/{id}")

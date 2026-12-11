@@ -49,6 +49,16 @@ ai:
     base-url: ${AI_RERANK_BASE_URL:}
     api-key: ${AI_RERANK_API_KEY:}
     model: ${AI_RERANK_MODEL:BAAI/bge-reranker-v2-m3}
+  # 第二十五章：上传页「AI 建议标签/简介」（一次短对话，失败静默降级）
+  chat:
+    base-url: ${AI_CHAT_BASE_URL:}
+    api-key: ${AI_CHAT_API_KEY:}
+    model: ${AI_CHAT_MODEL:Qwen/Qwen2.5-7B-Instruct}
+    max-tokens: ${AI_CHAT_MAX_TOKENS:512}
+  suggest:
+    # 建议标签白名单：模型只能从中选，防止自造分类；改这里即可调整可选标签
+    tags: ${AI_SUGGEST_TAGS:游戏,攻略,动画,音乐,科技,生活,影视,美食,旅行,学习,搞笑,体育}
+    cache-minutes: ${AI_SUGGEST_CACHE_MINUTES:30}
 
 logging:
   level:

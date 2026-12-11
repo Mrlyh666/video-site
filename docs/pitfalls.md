@@ -111,6 +111,21 @@
 - **原因**：PowerShell `Set-Content -Encoding ascii` 存请求体；或在 Windows 控制台里直接拼中文参数。
 - **对策**：请求体用 `-Encoding utf8` 写文件 + `curl.exe --data-binary "@file"`；核对落库结果时用 `db.query` 而不是 SSH 里的 mysql（后者输出受终端编码影响）。
 
+### 4.7 给接口加 POST 请求体时编译报"找不到符号"
+- **现象**：`@RequestBody` 处报 `找不到符号: 类 RequestBody`。
+- **原因**：原有 Controller 只有 GET/PUT 无请求体，import 列表里没有 `org.springframework.web.bind.annotation.RequestBody`；`@Slf4j` 的 `log` 变量同理，需要 `lombok.extern.slf4j.Slf4j` 才可用（导入后还要重新编译，Vite 不会提示）。
+- **对策**：新增注解前先看文件顶部 import；一次加 `RequestBody`/`Valid`/`Slf4j` 再编译。
+
+### 4.8 测试里拼 JSON 响应体，转义少一层
+- **现象**：`ChatClientTest` 报 `Unexpected character ('t' (code 116)): was expecting comma to separate Object entries`。
+- **原因**：Java 源串 `"{\"tags\":[]}"` 实际生成 `{"tags":[]}`，放进外层 JSON 字符串时把结构破坏了。
+- **对策**：测试内嵌 JSON 用 `{\\\"tags\\\":[]}`（三个反斜杠 + 引号）；或先用 `ObjectMapper.writeValueAsString` 生成再拼接。
+
+### 4.9 启动后端必须显式传 `MYSQL_PASSWORD`
+- **现象**：`access denied for user 'root'@'192.168.1.110' (using password: YES)`，但库密码就是 `1234`。
+- **原因**：`application.yml` 里 `password: ${MYSQL_PASSWORD}` 没有默认值；靠环境继承时拿到的是空串/别的值。
+- **对策**：启动命令前带 `$env:MYSQL_PASSWORD='1234'`；AI 相关 key 从 `.env.local` 逐行注入 Process 环境（见 ch24/ch25 的启动命令）。
+
 ## 五、前端常见
 
 ### 5.1 Vue 3 单测里 `el.click()` 不触发

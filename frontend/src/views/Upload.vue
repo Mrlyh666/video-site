@@ -66,6 +66,32 @@
               placeholder="请输入视频标题"
               maxlength="200"
             />
+            <el-button
+              size="small"
+              type="primary"
+              plain
+              :loading="task.aiLoading"
+              :disabled="task.status === 'uploading' || !task.title.trim()"
+              @click="suggestForTask(task)"
+            >AI 建议</el-button>
+          </div>
+          <div v-if="task.aiHint" class="task-ai-hint">
+            <div v-if="task.aiHint.description" class="ai-desc">
+              <span class="ai-label">建议简介</span>
+              <span class="ai-text">{{ task.aiHint.description }}</span>
+              <el-button link type="primary" size="small" @click="applySuggestedDesc(task)">填入描述</el-button>
+            </div>
+            <div v-if="task.aiHint.tags && task.aiHint.tags.length" class="ai-tags">
+              <span class="ai-label">建议标签</span>
+              <el-tag
+                v-for="tag in task.aiHint.tags"
+                :key="tag"
+                size="small"
+                class="ai-tag"
+                title="点击追加到描述"
+                @click="applySuggestedTag(task, tag)"
+              >{{ tag }}</el-tag>
+            </div>
           </div>
           <div v-if="task.status !== 'pending' || task.progress > 0" class="task-progress">
             <el-progress
@@ -138,6 +164,7 @@ import { Upload as UploadIcon } from '@element-plus/icons-vue'
 import SparkMD5 from 'spark-md5'
 import * as uploadApi from '../api/upload'
 import * as collectionApi from '../api/collection'
+import * as videoApi from '../api/video'
 
 const router = useRouter()
 const formRef = ref()
@@ -212,7 +239,9 @@ function handleFileChange(file, uploadFiles) {
         title: extractTitle(f.name),
         progress: 0,
         status: 'pending',
-        error: ''
+        error: '',
+        aiLoading: false,
+        aiHint: null
       })
     }
   })
@@ -228,6 +257,46 @@ function removeTask(uid) {
 function clearTasks() {
   uploadTasks.value = []
   fileList.value = []
+}
+
+// ===== AI 建议（第二十五章）：只给建议，用户自己决定要不要采纳 =====
+
+async function suggestForTask(task) {
+  if (!task.title.trim() || task.aiLoading) return
+  task.aiLoading = true
+  try {
+    const res = await videoApi.suggestVideoTags(task.title.trim(), form.description.trim())
+    if (res.code === 200 && res.data && res.data.available) {
+      task.aiHint = {
+        tags: res.data.suggestedTags || [],
+        description: res.data.suggestedDescription || ''
+      }
+      if (!task.aiHint.tags.length && !task.aiHint.description) {
+        ElMessage.info('AI 这次没给出建议，可以直接填表上传')
+      }
+    } else {
+      // AI 未配置/超时：静默处理，不影响用户上传
+      task.aiHint = null
+    }
+  } catch (e) {
+    task.aiHint = null
+    ElMessage.warning('AI 建议暂时不可用，不影响上传')
+  } finally {
+    task.aiLoading = false
+  }
+}
+
+function applySuggestedDesc(task) {
+  if (!task.aiHint || !task.aiHint.description) return
+  form.description = task.aiHint.description
+  ElMessage.success('已填入描述')
+}
+
+function applySuggestedTag(task, tag) {
+  const current = form.description || ''
+  if (current.includes(`#${tag}`)) return
+  form.description = current ? `${current} #${tag}` : `#${tag}`
+  ElMessage.success(`已把 #${tag} 加到描述`)
 }
 
 // ===== 合集管理 =====
@@ -518,6 +587,34 @@ onMounted(() => {
   font-size: 13px;
   color: #606060;
   flex-shrink: 0;
+}
+.task-ai-hint {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px;
+  margin-bottom: 8px;
+  background: #f7f9ff;
+  border: 1px dashed #c6d4f5;
+  border-radius: 6px;
+}
+.ai-desc,
+.ai-tags {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 13px;
+}
+.ai-label {
+  color: #7c8db5;
+  flex-shrink: 0;
+}
+.ai-text {
+  color: #303133;
+}
+.ai-tag {
+  cursor: pointer;
 }
 .task-progress {
   width: 100%;

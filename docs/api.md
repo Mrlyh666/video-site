@@ -23,6 +23,7 @@
 | GET | `/api/videos/{id}/stream` | 匿名 | 视频流（支持 Range 206）；未审核/已下架视频仅凭 `?ticket=` 放行（作者/管理员预览用） |
 | POST | `/api/videos/{id}/preview-ticket` | 登录 | 作者为自己的未审核/已下架视频申请预览 ticket（5 分钟，一次性） |
 | POST | `/api/videos/{id}/resubmit` | 登录 | 作者对已驳回视频重新提交审核 → PENDING |
+| POST | `/api/videos/ai-suggest` | 登录 | 上传页 AI 建议：body `{title(必填≤100), description(≤2000)}` → `{suggestedTags[], suggestedDescription, available}`；AI 未配置/超时/限流时 `available=false` 走降级，不阻断上传；只建议不落库（ch25） |
 | DELETE | `/api/videos/{id}` | 登录 | 作者删除自己的视频（软删 `is_deleted=1`） |
 
 ## 上传 `UploadController` `/api/upload`（全部登录）

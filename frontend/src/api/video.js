@@ -15,3 +15,8 @@ export function resubmitVideo(videoId) {
 export function createPreviewTicket(videoId) {
   return request.post(`/videos/${videoId}/preview-ticket`)
 }
+
+// 上传页 AI 建议：返回 { suggestedTags, suggestedDescription, available }；available=false 表示 AI 不可用
+export function suggestVideoTags(title, description) {
+  return request.post('/videos/ai-suggest', { title, description })
+}
