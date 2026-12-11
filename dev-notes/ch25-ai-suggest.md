@@ -63,3 +63,23 @@
 
 - 未新增数据库数据（AI 建议不落库，UI 验证也没真正上传）。
 - 浏览器：清掉 `token/userId/username/avatar` 后关闭测试标签页。
+
+## 8. 部署记录（2026-12-11，ch24 + ch25 一起上线）
+
+线上从 ch23 的包直接升到 master `7bdc24e`（ch24 + ch25）。完整步骤见 `docs/deployment.md`，本次关键点：
+
+| 项 | 内容 |
+|---|---|
+| 备份 | `/srv/wd/backups/ch25_20261211_211542/`（旧 jar / compose / .env / 旧 html） |
+| 后端 | 本地 `mvn -DskipTests package` → 39,337,239 字节 jar → 覆盖 `/opt/video-site/video-site-1.0.0.jar` → `docker compose build backend` |
+| 前端 | `npm run build` → tar → 清空 `/usr/share/nginx/html` 后解包（`index-CagHcIpm.js`、`Upload-0y1rkTWQ.js` 已上线） |
+| compose 改动 | backend 增加 `env_file: - .env`，让 `AI_*` 进容器（之前只有 MYSQL_PASSWORD/JWT_SECRET） |
+| .env 改动 | 追加 8 个 `AI_*`（从本地 `.env.local` 上传后 merge，`chmod 600`）；`MYSQL_PASSWORD`/`JWT_SECRET` 未变 |
+| 迁移 | 启动日志里 `VideoSchemaMigration` 全部走 "已存在" 分支；`video_embeddings` 表存在，`SELECT COUNT(*)` = 16 |
+| 验收 | `health=200`、站点 `200`、关键词搜索 200、`ai-search "怎么遍历集合"` 命中「集合进阶-04-List中常见的方法和五种遍历方式」、`POST /api/admin/ai/index` → 16、`ai-suggest` → `available:true`；backend 常驻 314MB，宿主可用 1.4GiB |
+| 回滚 | 见 `docs/deployment.md` §5 |
+
+部署中遇到的两个坑（已写进 `docs/pitfalls.md` 的想法之外，先记这里）：
+
+1. `docker compose up` 后 20 秒内 `/api/health` 是 **502**，误以为失败——实际 Spring Boot 在 arm64 上冷启动要 ~44 秒，等够时间即可。
+2. `docker logs` 里中文全是乱码，一度以为是库坏了；实际是 logs 流编码问题，接口返回的中文正常。
