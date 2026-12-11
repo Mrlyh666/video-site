@@ -49,6 +49,15 @@ public class AdminController {
     }
 
     /**
+     * 重建 AI 向量索引（第二十四章）：把已通过审核的视频重新向量化。
+     * AI 未配置时返回 0（不报错）。
+     */
+    @PostMapping("/ai/index")
+    public Result<Integer> reindexAi() {
+        return Result.success(adminService.reindexVideoEmbeddings());
+    }
+
+    /**
      * 数据统计（D）。
      */
     @GetMapping("/stats")

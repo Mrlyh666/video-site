@@ -36,6 +36,20 @@ video:
 avatar:
   upload-path: uploads/avatars/
 
+# 第二十四章 AI 能力：全部通过环境变量配置，缺 key 时自动降级（不影响站点其它功能）
+ai:
+  connect-timeout-seconds: 5
+  read-timeout-seconds: 30
+  embed:
+    base-url: ${AI_EMBED_BASE_URL:}
+    api-key: ${AI_EMBED_API_KEY:}
+    model: ${AI_EMBED_MODEL:text-embedding-v4}
+    dim: ${AI_EMBED_DIM:1024}
+  rerank:
+    base-url: ${AI_RERANK_BASE_URL:}
+    api-key: ${AI_RERANK_API_KEY:}
+    model: ${AI_RERANK_MODEL:BAAI/bge-reranker-v2-m3}
+
 logging:
   level:
     com.videosite: debug

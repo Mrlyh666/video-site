@@ -12,6 +12,9 @@ import com.videosite.entity.User;
 import com.videosite.entity.Video;
 import com.videosite.mapper.UserMapper;
 import com.videosite.mapper.VideoMapper;
+import com.videosite.service.ai.HybridRanker;
+import com.videosite.service.ai.VideoEmbeddingService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.annotation.Cacheable;
@@ -41,6 +44,8 @@ public class VideoService {
 
     private static final Set<String> ALLOWED_EXTENSIONS = Set.of("mp4", "avi", "mov", "mkv", "webm");
     private static final Logger log = LoggerFactory.getLogger(VideoService.class);
+    /** 语义检索参与融合的候选条数（每路）。 */
+    private static final int SEMANTIC_CANDIDATES = 200;
 
     private final VideoMapper videoMapper;
     private final UserMapper userMapper;
@@ -48,6 +53,13 @@ public class VideoService {
     private final VideoMetadataService videoMetadataService;
     private final String uploadPath;
     private final CacheManager cacheManager;
+    private final HybridRanker hybridRanker = new HybridRanker();
+
+    /**
+     * 语义检索服务：仅在 AI 配置齐全时有用；未装配（如单测）时为 null，aiSearch 自动退回关键词检索。
+     */
+    @Autowired(required = false)
+    private VideoEmbeddingService videoEmbeddingService;
 
     public VideoService(VideoMapper videoMapper, UserMapper userMapper, CollectionService collectionService,
                         VideoMetadataService videoMetadataService,
@@ -361,6 +373,63 @@ public class VideoService {
 
         Page<VideoListResponse> result = new Page<>(pageNum, pageSize, page.getTotal());
         result.setRecords(toResponseList(page.getRecords()));
+        return result;
+    }
+
+    /**
+     * 语义搜索（第二十四章）：向量路 + 关键词路，RRF 融合后分页返回。
+     *
+     * <p>AI 未配置、调用失败、或一条向量结果都没有时，自动退回
+     * {@link #searchVideos(String, int, int, String)} 的关键词检索——调用方永远拿到结果。</p>
+     */
+    public Page<VideoListResponse> aiSearch(String keyword, int pageNum, int pageSize) {
+        if (keyword == null || keyword.trim().isEmpty()) {
+            return new Page<>(pageNum, pageSize, 0);
+        }
+        if (videoEmbeddingService == null || !videoEmbeddingService.isEnabled()) {
+            return searchVideos(keyword, pageNum, pageSize, "relevance");
+        }
+        List<Long> semantic;
+        try {
+            semantic = videoEmbeddingService.search(keyword, SEMANTIC_CANDIDATES);
+        } catch (Exception e) {
+            log.warn("语义检索失败，退回关键词检索：{}", e.getMessage());
+            return searchVideos(keyword, pageNum, pageSize, "relevance");
+        }
+        if (semantic.isEmpty()) {
+            return searchVideos(keyword, pageNum, pageSize, "relevance");
+        }
+        List<Long> keywordIds = new ArrayList<>();
+        for (VideoListResponse item : searchVideos(keyword, 1, SEMANTIC_CANDIDATES, "relevance").getRecords()) {
+            if (item.getId() != null) {
+                keywordIds.add(item.getId());
+            }
+        }
+        List<Long> fused = hybridRanker.fuse(semantic, keywordIds, SEMANTIC_CANDIDATES);
+        if (fused.isEmpty()) {
+            return searchVideos(keyword, pageNum, pageSize, "relevance");
+        }
+
+        // 按融合顺序取当页记录（只保留仍可公开播放的视频）
+        int from = Math.max(0, (pageNum - 1) * pageSize);
+        int to = Math.min(fused.size(), from + pageSize);
+        List<Long> pageIds = from >= to ? List.of() : fused.subList(from, to);
+        List<Video> videos = pageIds.isEmpty() ? List.of() : videoMapper.selectBatchIds(pageIds);
+        Map<Long, Video> byId = new HashMap<>();
+        for (Video video : videos) {
+            byId.put(video.getId(), video);
+        }
+        List<Video> ordered = new ArrayList<>();
+        for (Long id : pageIds) {
+            Video video = byId.get(id);
+            if (video != null && Integer.valueOf(0).equals(video.getIsDeleted())
+                    && Integer.valueOf(0).equals(video.getIsHidden())
+                    && ReviewStatus.isPublic(video.getReviewStatus())) {
+                ordered.add(video);
+            }
+        }
+        Page<VideoListResponse> result = new Page<>(pageNum, pageSize, fused.size());
+        result.setRecords(toResponseList(ordered));
         return result;
     }
 

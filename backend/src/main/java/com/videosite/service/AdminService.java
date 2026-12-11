@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.videosite.common.JwtUtil;
+import com.videosite.common.ReviewStatus;
 import com.videosite.dto.AdminLoginRequest;
 import com.videosite.dto.AdminLoginResponse;
 import com.videosite.dto.AdminStatsResponse;
@@ -68,6 +69,36 @@ public class AdminService {
      */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.videosite.handler.WsHandler wsHandler;
+
+    /**
+     * 可选依赖：视频向量索引（第二十四章）。未装配时为 null，重建索引接口返回 0。
+     */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.videosite.service.ai.VideoEmbeddingService videoEmbeddingService;
+
+    /**
+     * 重建视频向量索引（第二十四章）：把已审核通过的视频分批向量化。
+     *
+     * @return 成功写入的条数；AI 未配置时返回 0
+     */
+    public int reindexVideoEmbeddings() {
+        if (videoEmbeddingService == null || !videoEmbeddingService.isEnabled()) {
+            return 0;
+        }
+        List<Video> videos = videoMapper.selectList(new LambdaQueryWrapper<Video>()
+                .eq(Video::getIsDeleted, 0)
+                .eq(Video::getIsHidden, 0)
+                .eq(Video::getReviewStatus, ReviewStatus.APPROVED));
+        if (videos == null || videos.isEmpty()) {
+            return 0;
+        }
+        int saved = 0;
+        // 每批 10 条，避免单次请求体过大（Embedding 接口单次上限 16 条）
+        for (int i = 0; i < videos.size(); i += 10) {
+            saved += videoEmbeddingService.indexAll(videos.subList(i, Math.min(i + 10, videos.size())));
+        }
+        return saved;
+    }
 
     private static final Logger log = LoggerFactory.getLogger(AdminService.class);
 
@@ -448,6 +479,7 @@ public class AdminService {
                 .set(Video::getReviewedAt, java.time.LocalDateTime.now()));
         notificationService.createAndPush(video.getUploaderId(), null, "video_approved",
                 videoId, "您上传的视频《" + video.getTitle() + "》已审核通过，现在可以被其他人看到了。");
+        refreshEmbedding(video);
     }
 
     /**
@@ -476,6 +508,7 @@ public class AdminService {
         for (Video video : videos) {
             notificationService.createAndPush(video.getUploaderId(), null, "video_approved",
                     video.getId(), "您上传的视频《" + video.getTitle() + "》已审核通过，现在可以被其他人看到了。");
+            refreshEmbedding(video);
         }
         return ids.size();
     }
@@ -502,6 +535,37 @@ public class AdminService {
                 .set(Video::getReviewedAt, java.time.LocalDateTime.now()));
         notificationService.createAndPush(video.getUploaderId(), null, "video_rejected",
                 videoId, "您上传的视频《" + video.getTitle() + "》未通过审核，原因：" + trimmed);
+        dropEmbedding(videoId);
+    }
+
+    /**
+     * 审核通过后刷新向量（第二十四章）：尽力而为——AI 未配置或调用失败只记日志，不影响审核结果。
+     */
+    private void refreshEmbedding(Video video) {
+        if (videoEmbeddingService == null || !videoEmbeddingService.isEnabled()) {
+            return;
+        }
+        try {
+            videoEmbeddingService.indexVideo(video);
+        } catch (Exception e) {
+            log.warn("审核通过后刷新视频向量失败 videoId={}: {}", video.getId(), e.getMessage());
+        }
+    }
+
+    /**
+     * 驳回后删除向量：被驳回的视频不该再出现在语义搜索结果里。
+     * <p>
+     * 下架（is_hidden）不删向量——搜索结果会按可见性过滤，临时下架再上架不需要重新花一次 embedding 调用。
+     */
+    private void dropEmbedding(Long videoId) {
+        if (videoEmbeddingService == null) {
+            return;
+        }
+        try {
+            videoEmbeddingService.delete(videoId);
+        } catch (Exception e) {
+            log.warn("删除视频向量失败 videoId={}: {}", videoId, e.getMessage());
+        }
     }
 
     /**

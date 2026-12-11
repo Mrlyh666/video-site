@@ -101,6 +101,16 @@
 - **原因**：mock 只验证"调了哪个方法"，不验证真实 SQL 语法与字段。
 - **对策**：接口改完 curl 实测（成功 + 一条失败路径）；复杂 SQL 看 `logging.level.com.videosite.mapper: debug` 的 `==>  Preparing`。
 
+### 4.5 请求方法写错被当成 500
+- **现象**：`POST /api/admin/videos/{id}/approve` 返回 `{"code":500,"message":"服务器内部错误"}`，日志里是 `HttpRequestMethodNotSupportedException`。
+- **原因**：审核接口是 `PUT`（`AdminController` 里 `@PutMapping`），方法不对时异常落到兜底 handler。
+- **对策**：已在 `GlobalExceptionHandler` 补 `HttpRequestMethodNotSupportedException` → HTTP 405 + `code=405`；调接口前先看 `docs/api.md` 的 Method 列。
+
+### 4.6 curl 写中文 JSON 变问号
+- **现象**：接口收到的中文参数变成 `??????`，写进库是乱码。
+- **原因**：PowerShell `Set-Content -Encoding ascii` 存请求体；或在 Windows 控制台里直接拼中文参数。
+- **对策**：请求体用 `-Encoding utf8` 写文件 + `curl.exe --data-binary "@file"`；核对落库结果时用 `db.query` 而不是 SSH 里的 mysql（后者输出受终端编码影响）。
+
 ## 五、前端常见
 
 ### 5.1 Vue 3 单测里 `el.click()` 不触发

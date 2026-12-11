@@ -220,3 +220,14 @@ CREATE TABLE IF NOT EXISTS video_collections (
     FOREIGN KEY (video_id) REFERENCES videos(id) ON DELETE CASCADE,
     FOREIGN KEY (collection_id) REFERENCES collections(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ===== 第二十四章：AI 智能搜索 =====
+-- 视频向量表：不引入向量库，向量以 JSON 数组存 MySQL，查询时在 Java 里做点积
+CREATE TABLE IF NOT EXISTS video_embeddings (
+    video_id BIGINT PRIMARY KEY COMMENT '与 videos.id 一一对应',
+    model VARCHAR(64) NOT NULL COMMENT '生成该向量的模型名',
+    dim INT NOT NULL COMMENT '向量维度',
+    vec TEXT NOT NULL COMMENT 'JSON 数组形式的 float 向量（已归一化为单位向量）',
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (video_id) REFERENCES videos(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

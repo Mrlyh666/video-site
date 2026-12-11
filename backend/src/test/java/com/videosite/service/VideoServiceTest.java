@@ -484,6 +484,29 @@ class VideoServiceTest {
     }
 
     @Test
+    @DisplayName("aiSearch: 未装配向量服务时自动退回关键词检索")
+    void test_aiSearchFallsBackToKeywordSearch() {
+        Video video = new Video();
+        video.setId(9L);
+        video.setTitle("BGM 很好听");
+        video.setUploaderId(1L);
+
+        doAnswer(invocation -> {
+            Page<Video> page = invocation.getArgument(0);
+            page.setRecords(List.of(video));
+            page.setTotal(1L);
+            return page;
+        }).when(videoMapper).searchByRelevance(any(Page.class), any());
+        when(userMapper.selectBatchIds(anyCollection())).thenReturn(List.of());
+
+        Page<VideoListResponse> result = videoService.aiSearch("BGM 很好听", 1, 10);
+
+        assertEquals(1, result.getRecords().size());
+        // 没装配向量服务 → 走关键词相关性 SQL
+        verify(videoMapper).searchByRelevance(any(Page.class), eq("%BGM 很好听%"));
+    }
+
+    @Test
     @DisplayName("searchVideos 最多播放排序按 views 降序")
     void test_searchVideos_viewsSort() {
         doAnswer(invocation -> {

@@ -50,6 +50,30 @@ public class VideoSchemaMigration implements CommandLineRunner {
         createIndexIfNotExists("idx_videos_duration", "videos", "duration");
         // 预审核：待审核队列筛选
         createIndexIfNotExists("idx_videos_review", "videos", "review_status");
+        // 第二十四章：AI 智能搜索 —— 视频向量表
+        createEmbeddingTableIfNotExists();
+    }
+
+    /**
+     * 视频向量表（第二十四章 P0）：不依赖向量库，向量以 JSON 数组存 MySQL。
+     * <p>
+     * schema.sql 里也有同一张表；这里再确保一次，是为了让"已存在的库"升级时也能自动建表。
+     */
+    private void createEmbeddingTableIfNotExists() {
+        try {
+            jdbcTemplate.execute(
+                "CREATE TABLE IF NOT EXISTS video_embeddings ("
+                    + "video_id BIGINT PRIMARY KEY,"
+                    + "model VARCHAR(64) NOT NULL,"
+                    + "dim INT NOT NULL,"
+                    + "vec TEXT NOT NULL,"
+                    + "updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,"
+                    + "FOREIGN KEY (video_id) REFERENCES videos(id) ON DELETE CASCADE"
+                    + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
+            );
+        } catch (Exception e) {
+            System.err.println("  ⚠️ 创建 video_embeddings 表失败: " + e.getMessage());
+        }
     }
 
     /**

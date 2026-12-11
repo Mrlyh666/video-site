@@ -56,7 +56,7 @@ const DB = {
 const ALLOWED_TABLES = new Set([
   'users', 'admins', 'videos', 'messages', 'comments', 'danmaku', 'video_likes',
   'collect_groups', 'video_collects', 'video_uploads', 'follows', 'notifications',
-  'collections', 'video_collections',
+  'collections', 'video_collections', 'video_embeddings',
 ])
 const ALLOWED_CONTAINERS = new Set(['video-site-backend', 'video-site-nginx'])
 

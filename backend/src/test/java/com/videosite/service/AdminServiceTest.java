@@ -600,6 +600,77 @@ class AdminServiceTest {
                 .createAndPush(eq(3L), isNull(), eq("video_approved"), eq(10L), anyString());
     }
 
+    // ===== 审核通过/驳回后的向量化（第二十四章）=====
+
+    @Mock
+    private com.videosite.service.ai.VideoEmbeddingService videoEmbeddingService;
+
+    private void injectEmbeddingService() {
+        org.springframework.test.util.ReflectionTestUtils.setField(adminService, "videoEmbeddingService", videoEmbeddingService);
+    }
+
+    @Test
+    @DisplayName("approveVideo: 通过后为该视频刷新向量")
+    void test_approveVideo_indexesEmbedding() {
+        Video video = new Video();
+        video.setId(10L);
+        video.setTitle("Test Video");
+        video.setUploaderId(3L);
+        video.setIsDeleted(0);
+        video.setReviewStatus("PENDING");
+
+        when(videoMapper.selectById(10L)).thenReturn(video);
+        when(videoMapper.update(isNull(), any(LambdaUpdateWrapper.class))).thenReturn(1);
+        when(videoEmbeddingService.isEnabled()).thenReturn(true);
+        injectEmbeddingService();
+
+        adminService.approveVideo(10L, 1L);
+
+        verify(videoEmbeddingService).indexVideo(video);
+    }
+
+    @Test
+    @DisplayName("approveVideo: AI 调用抛异常时审核照常通过（best-effort）")
+    void test_approveVideo_embeddingFailureDoesNotBreakApproval() {
+        Video video = new Video();
+        video.setId(10L);
+        video.setTitle("Test Video");
+        video.setUploaderId(3L);
+        video.setIsDeleted(0);
+        video.setReviewStatus("PENDING");
+
+        when(videoMapper.selectById(10L)).thenReturn(video);
+        when(videoMapper.update(isNull(), any(LambdaUpdateWrapper.class))).thenReturn(1);
+        when(videoEmbeddingService.isEnabled()).thenReturn(true);
+        org.mockito.Mockito.doThrow(new RuntimeException("embedding timeout"))
+                .when(videoEmbeddingService).indexVideo(any(Video.class));
+        injectEmbeddingService();
+
+        adminService.approveVideo(10L, 1L);
+
+        verify(notificationService).createAndPush(eq(3L), isNull(), eq("video_approved"), eq(10L), anyString());
+    }
+
+    @Test
+    @DisplayName("rejectVideo: 驳回后删除该视频向量")
+    void test_rejectVideo_dropsEmbedding() {
+        Video video = new Video();
+        video.setId(10L);
+        video.setTitle("Test Video");
+        video.setUploaderId(3L);
+        video.setIsDeleted(0);
+        video.setReviewStatus("PENDING");
+
+        when(videoMapper.selectById(10L)).thenReturn(video);
+        when(videoMapper.update(isNull(), any(LambdaUpdateWrapper.class))).thenReturn(1);
+        injectEmbeddingService();
+
+        adminService.rejectVideo(10L, "画质不清晰", 1L);
+
+        verify(videoEmbeddingService).delete(10L);
+        verify(videoEmbeddingService, never()).indexVideo(any(Video.class));
+    }
+
     // ===== listVideos filter and sort tests =====
 
     /**

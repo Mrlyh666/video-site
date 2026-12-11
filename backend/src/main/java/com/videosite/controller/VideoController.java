@@ -70,6 +70,21 @@ public class VideoController {
         return Result.success(videoService.searchVideos(keyword, pageNum, pageSize, sortBy));
     }
 
+    /**
+     * 语义搜索（第二十四章）：向量路 + 关键词路 RRF 融合；AI 不可用时自动退回关键词检索。
+     */
+    @GetMapping("/ai-search")
+    public Result<Page<VideoListResponse>> aiSearch(
+            @RequestParam String keyword,
+            @RequestParam(defaultValue = "1") int pageNum,
+            @RequestParam(defaultValue = "20") int pageSize
+    ) {
+        if (keyword.trim().length() > 100) {
+            return Result.error(400, "搜索关键词过长，最多100字符");
+        }
+        return Result.success(videoService.aiSearch(keyword, pageNum, pageSize));
+    }
+
     @GetMapping("/recommendations")
     public Result<RecommendResponse> recommendations() {
         return Result.success(videoService.getRecommendations());

@@ -8,6 +8,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 @Slf4j
@@ -21,6 +22,14 @@ public class GlobalExceptionHandler {
         // 不是服务端故障：记 debug 别刷 ERROR 日志，返回 404 而不是 500。
         log.debug("静态资源不存在: {}", e.getResourcePath());
         return Result.error(404, "资源不存在");
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    @ResponseStatus(HttpStatus.METHOD_NOT_ALLOWED)
+    public Result<Void> handleMethodNotSupported(HttpRequestMethodNotSupportedException e) {
+        // 例：把 PUT /api/admin/videos/{id}/approve 误写成 POST，应该是 405 而不是 500
+        log.debug("请求方法不支持: {} {}", e.getMethod(), e.getMessage());
+        return Result.error(405, "请求方法不支持：" + e.getMethod());
     }
 
     @ExceptionHandler(Exception.class)
