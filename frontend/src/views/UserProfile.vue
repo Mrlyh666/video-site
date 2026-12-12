@@ -136,7 +136,13 @@
           @click="goCollection(c.id)"
         >
           <div class="cg-name">{{ c.name }}</div>
+          <div v-if="c.description" class="cg-desc">{{ c.description }}</div>
           <div class="cg-count">{{ c.videoCount }} 个视频</div>
+          <!-- 拥有者：编辑 / 删除（@click.stop 防止触发卡片跳转） -->
+          <div v-if="isOwner" class="cg-actions">
+            <button type="button" class="cg-action" title="编辑合集" @click.stop="openEditDialog(c)">✎</button>
+            <button type="button" class="cg-action cg-action-danger" title="删除合集" @click.stop="confirmDeleteCollection(c)">🗑</button>
+          </div>
         </div>
       </div>
     </div>
@@ -221,6 +227,38 @@
           <el-button @click="editing = false">取消</el-button>
         </el-form-item>
       </el-form>
+    </el-dialog>
+
+    <!-- 编辑合集（仅拥有者） -->
+    <el-dialog
+      v-model="editCollectionVisible"
+      title="编辑合集"
+      width="440px"
+      :close-on-click-modal="false"
+    >
+      <el-form label-position="top" @submit.prevent>
+        <el-form-item label="合集名称">
+          <el-input
+            v-model="collectionForm.name"
+            maxlength="100"
+            show-word-limit
+            placeholder="例如：Vue 3 从入门到实战"
+          />
+        </el-form-item>
+        <el-form-item label="合集简介（可选）">
+          <el-input
+            v-model="collectionForm.description"
+            type="textarea"
+            :rows="3"
+            maxlength="2000"
+            placeholder="这个合集主要讲什么"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="editCollectionVisible = false">取消</el-button>
+        <el-button type="primary" :loading="collectionSaving" @click="saveCollection">保存</el-button>
+      </template>
     </el-dialog>
   </div>
   <div v-else class="loading">
@@ -404,6 +442,69 @@ async function fetchCollections() {
 
 function goCollection(collectionId) {
   router.push(`/collection/${collectionId}`)
+}
+
+// ===== 合集编辑 / 删除（仅拥有者） =====
+const editCollectionVisible = ref(false)
+const editingCollection = ref(null)
+const collectionForm = reactive({ name: '', description: '' })
+const collectionSaving = ref(false)
+
+function openEditDialog(c) {
+  editingCollection.value = c
+  collectionForm.name = c.name || ''
+  collectionForm.description = c.description || ''
+  editCollectionVisible.value = true
+}
+
+async function saveCollection() {
+  if (!editingCollection.value) return
+  const name = collectionForm.name.trim()
+  if (!name) {
+    ElMessage.warning('合集名称不能为空')
+    return
+  }
+  collectionSaving.value = true
+  try {
+    const res = await collectionApi.updateCollection(editingCollection.value.id, {
+      name,
+      description: collectionForm.description,
+    })
+    if (res.code === 200) {
+      const target = collections.value.find((c) => c.id === editingCollection.value.id)
+      if (target) {
+        target.name = name
+        target.description = collectionForm.description.trim() || null
+      }
+      ElMessage.success('合集已更新')
+      editCollectionVisible.value = false
+    }
+  } catch (e) {
+    // 失败提示由 request 拦截器统一弹出
+  } finally {
+    collectionSaving.value = false
+  }
+}
+
+async function confirmDeleteCollection(c) {
+  try {
+    await ElMessageBox.confirm(
+      `删除合集「${c.name}」？合集里的视频会保留，只是不再归入这个合集。`,
+      '删除合集',
+      { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+  try {
+    const res = await collectionApi.deleteCollection(c.id)
+    if (res.code === 200) {
+      collections.value = collections.value.filter((x) => x.id !== c.id)
+      ElMessage.success('合集已删除')
+    }
+  } catch (e) {
+    // 失败提示由 request 拦截器统一弹出
+  }
 }
 
 // ===== 关注/粉丝列表 =====
@@ -672,9 +773,69 @@ watch(activeTab, (tab) => {
   color: #0f0f0f;
   margin-bottom: 4px;
 }
+.cg-desc {
+  font-size: 12px;
+  color: #606060;
+  line-height: 1.5;
+  margin-bottom: 6px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
 .cg-count {
   font-size: 12px;
   color: #606060;
+}
+/* 拥有者的编辑/删除按钮：默认淡出，hover/focus 时出现 */
+.collect-group-card {
+  position: relative;
+}
+.cg-actions {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  gap: 4px;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.collect-group-card:hover .cg-actions,
+.collect-group-card:focus-within .cg-actions {
+  opacity: 1;
+}
+@media (hover: none) {
+  .cg-actions {
+    opacity: 1;
+  }
+}
+.cg-action {
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #e5e5e5;
+  border-radius: 6px;
+  background: #fff;
+  color: #606060;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+.cg-action:hover {
+  background: #f2f2f2;
+  color: #0f0f0f;
+}
+.cg-action-danger:hover {
+  background: #fdecec;
+  border-color: #f5c2c2;
+  color: #c0392b;
+}
+.cg-action:focus-visible {
+  outline: 2px solid #065fd4;
+  outline-offset: 1px;
 }
 .group-videos {
   margin-top: 16px;

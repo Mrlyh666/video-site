@@ -1,6 +1,7 @@
 package com.videosite.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.videosite.dto.CollectionResponse;
 import com.videosite.dto.VideoListResponse;
 import com.videosite.entity.Collection;
@@ -75,6 +76,37 @@ public class CollectionService {
             throw new IllegalArgumentException("合集不存在或无权操作");
         }
         collectionMapper.deleteById(collectionId);
+    }
+
+    /** 编辑合集（ch16 补：名称/简介建好后原本无法修改）。只更新传入的字段，仅拥有者可操作 */
+    @Transactional
+    public void updateCollection(Long userId, Long collectionId, String name, String description) {
+        Collection collection = collectionMapper.selectById(collectionId);
+        if (collection == null || !collection.getUserId().equals(userId)) {
+            throw new IllegalArgumentException("合集不存在或无权操作");
+        }
+
+        LambdaUpdateWrapper<Collection> update = new LambdaUpdateWrapper<Collection>()
+                .eq(Collection::getId, collectionId);
+        boolean changed = false;
+        if (name != null) {
+            String trimmed = name.trim();
+            if (trimmed.isEmpty()) {
+                throw new IllegalArgumentException("合集名称不能为空");
+            }
+            update.set(Collection::getName, trimmed);
+            changed = true;
+        }
+        if (description != null) {
+            String trimmed = description.trim();
+            // 空串表示清空简介，落库为 NULL
+            update.set(Collection::getDescription, trimmed.isEmpty() ? null : trimmed);
+            changed = true;
+        }
+        if (!changed) {
+            return;
+        }
+        collectionMapper.update(null, update);
     }
 
     /** 列出某UP主的合集（含视频数 + 封面，内存分组避免 N+1） */

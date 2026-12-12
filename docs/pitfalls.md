@@ -174,6 +174,11 @@
 ### 7.2 测试数据没清理
 - **对策**：造数据用固定前缀；测完删干净并写进汇报（AGENTS.md §6）。曾造过 4 条视频 + 3 条通知 + 私信测试记录。
 
+### 7.3 PowerShell `Set-Content` 加 BOM 导致 Java 编译报非法字符
+- **现象**：改 .java 文件后 `javac` 报 `非法字符: '\ufeff'`。
+- **原因**：PowerShell 的 `Set-Content -Encoding utf8` 默认带 BOM，Java 源码不允许 BOM。
+- **对策**：用 `[IO.File]::WriteAllText(path, text, New-Object Text.UTF8Encoding($false))` 重写文件，或读-改-写全程用 UTF-8 无 BOM。
+
 ## 八、AI 能力（ch24 搜索 / ch25 建议 / ch26 审核）
 
 ### 8.1 慢模型绝不能挂在上传/审核主链路上

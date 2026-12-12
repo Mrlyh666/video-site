@@ -106,6 +106,7 @@
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | POST | `/api/collections` | 新建合集 |
+| PUT | `/api/collections/{collectionId}` | 编辑自己的合集（名称 ≤100，简介 ≤2000，可为空=不改） |
 | DELETE | `/api/collections/{collectionId}` | 删除自己的合集 |
 | GET | `/api/collections/mine` | 我的合集 |
 | GET | `/api/collections/users/{userId}` | 某用户的公开合集 |

@@ -7,6 +7,11 @@ export function createCollection(data) {
   return request.post('/collections', data)
 }
 
+// 编辑合集（ch16 补：名称/简介；只传要改的字段）
+export function updateCollection(id, data) {
+  return request.put(`/collections/${id}`, data)
+}
+
 // 删除合集
 export function deleteCollection(id) {
   return request.delete(`/collections/${id}`)

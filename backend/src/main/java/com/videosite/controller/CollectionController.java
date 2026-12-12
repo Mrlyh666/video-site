@@ -3,6 +3,7 @@ package com.videosite.controller;
 import com.videosite.common.Result;
 import com.videosite.dto.CollectionResponse;
 import com.videosite.dto.CreateCollectionRequest;
+import com.videosite.dto.UpdateCollectionRequest;
 import com.videosite.dto.VideoListResponse;
 import com.videosite.service.CollectionService;
 import jakarta.validation.Valid;
@@ -31,6 +32,15 @@ public class CollectionController {
     public Result<CollectionResponse> create(@Valid @RequestBody CreateCollectionRequest request) {
         Long userId = (Long) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
         return Result.success(collectionService.createCollection(userId, request.getName(), request.getDescription()));
+    }
+
+    /** 编辑合集（需登录，校验归属；只改传入的字段） */
+    @PutMapping("/{collectionId}")
+    public Result<Void> update(@PathVariable Long collectionId,
+                               @Valid @RequestBody UpdateCollectionRequest request) {
+        Long userId = (Long) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+        collectionService.updateCollection(userId, collectionId, request.getName(), request.getDescription());
+        return Result.success();
     }
 
     /** 删除合集（需登录，校验归属） */
