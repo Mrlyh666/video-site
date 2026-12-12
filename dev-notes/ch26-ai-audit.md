@@ -143,14 +143,20 @@ SYSTEM_PROMPT 的硬约束：只输出一个 JSON 对象；riskLevel 三值、su
 | 2 | 上传路径（`finalizeVideo` / `ChunkedUploadService.merge`）**没有事务** | 合集校验失败时视频已入库但 AI 不跑。AI 是 best-effort，为了它给上传主链路加事务，风险大于收益 |
 | 3 | 「启用规则 ≤ 30 条」是 check-then-act | 并发新增/启用理论上能落成 31 条，库上无约束；单人管理端，风险极低 |
 | 4 | in-flight 只在服务端内存，前端靠推断 | 前端用「`degradedReason=in-flight`」或「PENDING + 无提示 + 2 分钟窗口」猜「分析中」，没有进度/推送通道；窗口是经验值 |
-| 5 | 管理端 403、真实上传后的 AI 跑通 | 本章（T7）只做文档 + 自动门禁，浏览器 E2E 由总控在合并后实测，结果补进 §9 |
+| 5 | 管理端 403、真实上传后的 AI 跑通 | 已在线上实测：真实分片上传 → 13.4 秒出提示、管理端待审队列可见、公开列表不露出（§9）。管理端 403 仍只在单测覆盖 |
 | 6 | 规则检索阈值偏低 | `RULE_MIN_SIMILARITY=0.30` 是保守取值，高召回换了一些噪声（金标里正常样本也会命中 1~2 条规则，所以 `ruleRefs` 只当参考）。若线上正常视频被大量标「重点看」，先调阈值/规则正文，再考虑改 prompt |
 
-## 9. 部署记录（待填）
+## 9. 部署记录
 
-本章尚未上线。上线时按 `docs/deployment.md` 走，补记：
+2026-12-12 14:33 上线（master `a953d2e`，ch24 + ch25 + ch26 一并上线）。
 
-- 备份目录、后端 jar 大小、前端产物 hash；
-- 迁移核对：`SHOW CREATE TABLE video_site.audit_rules\G`、`SHOW COLUMNS FROM video_site.videos LIKE 'review_hint';`、`SELECT COUNT(*) FROM video_site.audit_rules;`（应为 12）；
-- 线上验收：管理端视频详情点「重新分析」返回 hint；审核规则页能新增/停用一条规则且「已启用 N/30」实时变化；停用全部规则后点重跑，`ruleRefs` 为空但 `degraded=false`（判定不依赖规则命中，只是没有可引用条目）；模型不可用时 `degraded=true` 且页面显示「不可用」而不是报错。
-- 回滚：`schema.sql` 里两处新增对旧版本无副作用（旧代码不读 `review_hint`、不碰 `audit_rules`），前端回滚到上一个 `index-*.js` 即可。
+- **备份**：`/srv/wd/backups/html-20261212_143352.tar.gz`（旧前端 dist，479,725 B）、`/srv/wd/backups/video-site-20261212_143352.jar`（旧后端 jar）。上一章备份 `ch25_20261211_211542` 保留。
+- **产物**：后端 `video-site-1.0.0.jar` 39,371,354 B；前端 dist 44 个文件 / 1,657 KB，入口 `index-CLS8ipR0.js`。部署脚本 `scripts/deploy-remote.py`（备份 → scp → 解压 → `docker compose up -d --build` → 14 次健康检查）。
+- **迁移核对**（生产库）：`audit_rules` 12 条且 `enabled=1`=12；`videos.review_hint` 类型 TEXT 存在；`video_embeddings` 16 条；`review_status='PENDING'` 0 条。
+- **线上验收（真人路径，不是本机）**：
+  1. 以 `testuser` 走真实分片上传（3 MB / 3 片 → merge 得到 videoId=39）→ 13.4 秒后 `review_hint` 落库：`riskLevel=low`、`suggestion=通过`、1 条 `ruleRef`（规则 #12，similarity 0.473）、`model=qwen3.8-max`、`degraded=false`。**上传触发 AI 已实测**（推翻 §8 第 5 条的旧状态）。
+  2. 管理端 `GET /api/admin/videos?reviewStatus=PENDING` → `total=1` 且记录带 `reviewHint`。
+  3. 公开列表 `GET /api/videos` → `total=16`（待审不露出）；匿名 `GET /api/videos/39` → `{"code":500,"message":"视频不存在"}`。
+  4. 清理：`DELETE /api/admin/videos/39` → 行与磁盘文件都删除（`SELECT COUNT(*) WHERE id=39` = 0，文件 `ls` 不存在），测试数据清零。
+- **未在线上做的**：管理端点「重新分析」/规则页 CRUD（本机已实测，线上未点）；手机端访问；`AI_AUDIT_EVAL` 金标评测不在线上跑。
+- **回滚**：`cp /srv/wd/backups/html-20261212_143352.tar.gz` 解压覆盖 html + `video-site-1.0.0.jar.old` 换回 → `docker compose up -d --build`。`review_hint`/`audit_rules` 对旧版本无副作用（旧代码不读不碰）。

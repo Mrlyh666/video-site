@@ -52,11 +52,11 @@ const DB = {
   password: process.env.DB_PASSWORD || '',
   database: process.env.DB_NAME || 'video_site',
 }
-/** 只读可用表（与 docs/data-model.md 的 14 张表一致） */
+/** 只读可用表（与 docs/data-model.md 的 16 张表一致） */
 const ALLOWED_TABLES = new Set([
   'users', 'admins', 'videos', 'messages', 'comments', 'danmaku', 'video_likes',
   'collect_groups', 'video_collects', 'video_uploads', 'follows', 'notifications',
-  'collections', 'video_collections', 'video_embeddings',
+  'collections', 'video_collections', 'video_embeddings', 'audit_rules',
 ])
 const ALLOWED_CONTAINERS = new Set(['video-site-backend', 'video-site-nginx'])
 

@@ -168,7 +168,7 @@ def main():
             run_remote(client, "docker logs --tail 40 video-site-backend 2>&1 || true", timeout=60)
             fail("健康检查超时：/api/health 未返回 200（回滚步骤见 docs/agent-tools.md）")
 
-        step("成功 ✔ 站点：http://192.168.1.101:8080")
+        step("成功（DEPLOY OK）站点：http://192.168.1.101:8080")
     finally:
         sftp.close()
         client.close()

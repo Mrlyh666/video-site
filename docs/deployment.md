@@ -1,7 +1,7 @@
 # 部署手册（192.168.1.101）
 
 > 线上形态：Docker Compose（`nginx` + `backend`），MySQL 在宿主机容器里，视频/缩略图/头像数据在 `/srv/wd/data`。
-> 当前线上版本：master `7bdc24e`（ch24 AI 语义搜索 + ch25 上传页 AI 建议）。最近一次备份：`/srv/wd/backups/ch25_20261211_211542`。
+> 当前线上版本：master `a953d2e`（ch24 AI 语义搜索 + ch25 上传页 AI 建议 + ch26 AI 审核辅助）。最近一次备份：`/srv/wd/backups/html-20261212_143352.tar.gz` 与 `video-site-20261212_143352.jar`（ch26）；上一版备份 `ch25_20261211_211542` 保留。
 
 ## 0. 目录与挂载
 

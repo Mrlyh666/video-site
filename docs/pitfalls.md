@@ -42,7 +42,12 @@
 - **原因**：`docker-deploy.sh` 早期无条件 scp compose + 导 schema。
 - **对策**：服务器已有 compose 就不覆盖；schema 只在**空库首次部署**手工导入，日常靠 `VideoSchemaMigration` 启动迁移。
 
-### 2.4 数据库连的是 192.168.1.101 而不是本机
+### 2.4 部署脚本里的非 ASCII 字符在 GBK 控制台炸掉
+- **现象**：`scripts/deploy-remote.py` 全部步骤成功（健康检查 200），最后一行却抛 `UnicodeEncodeError: 'gbk' codec can't encode character '\u2714'`，退出码 1 → 看上去像部署失败。
+- **原因**：Windows 控制台/重定向默认 GBK，脚本 `step("成功 ✔ …")` 里的 ✔ 编不出来。
+- **对策**：部署脚本的控制台输出保持纯 ASCII（用 `(DEPLOY OK)` 代替 ✔）；`scripts/verify.ps1` 同理（`ALL CHECKS PASSED`）。脚本内部的 UTF-8 文件读写不受影响。
+
+### 2.5 数据库连的是 192.168.1.101 而不是本机
 - **现象**：本地起后端报 `Cannot connect to MySQL`。
 - **原因**：`application.yml:6` / `application-prod.yml:5` 的默认 `MYSQL_HOST:192.168.1.101`。
 - **对策**：本地启动前 `$env:MYSQL_HOST='localhost'; $env:MYSQL_PASSWORD='1234'`，或改本机 profile。
