@@ -21,6 +21,7 @@ import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -125,6 +126,7 @@ public class ChunkedUploadService {
         upload.setTitle(request.getTitle());
         upload.setDescription(request.getDescription());
         upload.setCollectionId(request.getCollectionId());
+        upload.setTags(tagsToJson(request.getTags()));
         upload.setStatus("UPLOADING");
         videoUploadMapper.insert(upload);
 
@@ -221,9 +223,17 @@ public class ChunkedUploadService {
         }
 
         // 入库（移动文件、插入 Video、清缓存）
+        // ch27：标签以合并时提交的为准；没提交则回落到 init 阶段存在 video_uploads 里的那份。
+        // 没有标签时统一传 null（而不是空集合），与"未选标签"语义一致。
+        List<String> tags = (request.getTags() != null && !request.getTags().isEmpty())
+                ? request.getTags()
+                : getTagsList(upload.getTags());
+        if (tags.isEmpty()) {
+            tags = null;
+        }
         VideoUploadResponse response = videoService.finalizeVideo(
                 mergedTemp, upload.getFileName(), upload.getTitle(), upload.getDescription(),
-                userId, upload.getCollectionId());
+                userId, upload.getCollectionId(), tags);
 
         // 更新任务状态为 MERGED 并记录 videoId
         upload.setStatus("MERGED");
@@ -311,6 +321,32 @@ public class ChunkedUploadService {
             throw new IllegalArgumentException("无权操作该上传任务");
         }
         return upload;
+    }
+
+    /**
+     * 标签字符串 → 标签名称列表（去空项、去重、保持顺序），用于保存到 video_tags。
+     */
+    private List<String> getTagsList(String tags) {
+        if (tags == null || tags.isBlank()) {
+            return List.of();
+        }
+        Set<String> seen = new LinkedHashSet<>();
+        List<String> list = new ArrayList<>();
+        for (String part : tags.split(",")) {
+            String trimmed = part.trim();
+            if (trimmed.isEmpty()) continue;
+            if (seen.add(trimmed)) {
+                list.add(trimmed);
+            }
+        }
+        return list;
+    }
+
+    /**
+     * 标签列表 → 逗号分隔字符串（写回 video_uploads.tags）。
+     */
+    private String tagsToJson(List<String> tags) {
+        return tags == null ? null : String.join(",", tags);
     }
 
     /**

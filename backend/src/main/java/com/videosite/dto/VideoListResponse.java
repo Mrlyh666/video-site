@@ -20,4 +20,6 @@ public class VideoListResponse {
     // 审核/下架状态：仅作者查看自己主页时会出现非 APPROVED/已下架的值
     private String reviewStatus;
     private Integer isHidden;
+    // ch27：视频标签（按展示顺序），无标签时为 null，前端据此决定是否渲染标签区
+    private java.util.List<String> tags;
 }

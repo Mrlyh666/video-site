@@ -5,6 +5,8 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
 
+import java.util.List;
+
 /**
  * 初始化分片上传请求。
  * 前端计算文件 MD5 后调用，创建上传任务并获取 uploadId。
@@ -42,4 +44,7 @@ public class UploadInitRequest {
 
     /** 所属合集 ID（可选，不归入任何合集则不传） */
     private Long collectionId;
+
+    /** 上传时选择的视频标签（可选，逗号分隔，服务端校验去重与上限） */
+    private List<String> tags;
 }

@@ -87,6 +87,7 @@ import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
 import request from '../api/request'
+import { listTags } from '../api/tag'
 import VideoCard from '../components/VideoCard.vue'
 
 const videos = ref([])
@@ -124,15 +125,39 @@ const SORT_OPTIONS = [
 ]
 
 function loadTags() {
+  let customTags = []
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
-    const customTags = raw ? JSON.parse(raw) : []
-    tags.value = [...defaultTags, ...customTags]
+    customTags = raw ? JSON.parse(raw) : []
   } catch {
-    tags.value = [...defaultTags]
+    customTags = []
   }
-  // 恢复上次选中的标签；标签被删掉或老数据没有 id 时，按排序方式兜底，
-  // 再不行就用第一个标签，保证任何时候都有且只有一个标签高亮
+  // 默认排序标签 + 自定义排序标签先出，后端视频标签补在后面（异步拉取，失败就只显示本地标签）
+  tags.value = [...defaultTags, ...customTags]
+  restoreActiveTag()
+  loadServerTags()
+}
+
+/**
+ * 拉取后端标签栏（ch27）：默认标签已在前端固定，这里只补"视频标签"，
+ * 点中它按标签名筛选列表（tag 字段非空），而不是换排序方式。
+ */
+async function loadServerTags() {
+  try {
+    const res = await listTags()
+    const serverTags = (res.data || [])
+      .filter(t => t.name && !t.sortBy)
+      .map(t => ({ id: 'tag:' + t.name, label: t.name, tag: t.name, custom: false }))
+    const localTags = tags.value.filter(t => !t.id.startsWith('tag:'))
+    const seen = new Set(localTags.map(t => t.label))
+    tags.value = [...localTags, ...serverTags.filter(t => !seen.has(t.label))]
+    restoreActiveTag()
+  } catch (e) {
+    // 标签拉不到不影响首页视频列表，静默降级为本地标签
+  }
+}
+
+function restoreActiveTag() {
   const savedActive = localStorage.getItem(ACTIVE_KEY)
   const savedSort = localStorage.getItem(SORT_KEY)
   const restored =
@@ -140,8 +165,11 @@ function loadTags() {
     tags.value.find(t => t.sortBy === savedSort) ||
     tags.value[0]
   activeTagId.value = restored.id
-  sortBy.value = restored.sortBy
+  sortBy.value = restored.sortBy || 'latest'
 }
+
+/** 当前选中的标签对象（筛选用它的 tag 字段） */
+const activeTag = computed(() => tags.value.find(t => t.id === activeTagId.value) || null)
 
 function saveCustomTags() {
   const custom = tags.value.filter(t => t.custom)
@@ -237,9 +265,12 @@ function handleDeleteTag(tag) {
 async function fetchVideos() {
   loading.value = true
   try {
-    const res = await request.get('/videos', {
-      params: { pageNum: pageNum.value, pageSize: pageSize, sortBy: sortBy.value }
-    })
+    const params = { pageNum: pageNum.value, pageSize: pageSize, sortBy: sortBy.value }
+    // 选中的是视频标签时按标签名筛选；排序方式仍是当前 sortBy
+    if (activeTag.value?.tag) {
+      params.tag = activeTag.value.tag
+    }
+    const res = await request.get('/videos', { params })
     const data = res.data
     videos.value = data.records || []
     total.value = data.total || 0
@@ -280,7 +311,8 @@ function changeSort(tag) {
   }
   shuffled.value = false
   activeTagId.value = tag.id
-  sortBy.value = tag.sortBy
+  // 视频标签没有 sortBy：沿用当前排序方式，只加 tag 筛选
+  sortBy.value = tag.sortBy || sortBy.value
   pageNum.value = 1
   saveCustomTags()
   fetchVideos()

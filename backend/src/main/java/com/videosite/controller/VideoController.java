@@ -57,11 +57,12 @@ public class VideoController {
     public Result<Page<VideoListResponse>> list(
             @RequestParam(value = "pageNum", defaultValue = "1") int pageNum,
             @RequestParam(value = "pageSize", defaultValue = "20") int pageSize,
-            @RequestParam(value = "sortBy", defaultValue = "latest") String sortBy
+            @RequestParam(value = "sortBy", defaultValue = "latest") String sortBy,
+            @RequestParam(value = "tag", required = false) String tag
     ) {
         // 排序白名单：不在白名单内的（比如本地残留的旧值）按最新处理，不报错
         String effectiveSort = LIST_SORTS.contains(sortBy) ? sortBy : "latest";
-        Page<VideoListResponse> page = videoService.getVideoList(pageNum, pageSize, effectiveSort);
+        Page<VideoListResponse> page = videoService.getVideoList(pageNum, pageSize, effectiveSort, tag);
         return Result.success(page);
     }
 

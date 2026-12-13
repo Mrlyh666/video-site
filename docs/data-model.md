@@ -15,6 +15,7 @@ users 1───N collect_groups 1───N video_collects
 users 1───N collections    1───N video_collections (视频单归属)
 users 1───N video_uploads  (upload_id 唯一；video_id 指回 videos)
 videos 1───N comments / danmaku / video_likes / video_collects / video_collections / notifications
+videos 1───N video_tags     (video_id, name, sort_order；唯一约束 video_id+name，ch27)
 videos 1───1 video_embeddings  (视频向量，ch24；AI 搜索用)
 audit_rules                   (独立表，无外键，AI 审核规则库，ch26)
 admins（独立表，无外键）
@@ -97,10 +98,23 @@ admins（独立表，无外键）
 | user_id / file_md5 / file_name / file_size | 任务信息（秒传按 `user_id+file_md5+MERGED` 命中） |
 | chunk_size / total_chunks | 分片参数（1–50MB / 总分片数） |
 | title / description / collection_id | 视频元数据 |
+| tags | init 时选的标签（JSON 数组字符串，TEXT 可空），merge 时一并写入 `video_tags`（ch27） |
 | status | `UPLOADING` / `MERGED` |
 | video_id | 合并成功后指向 videos.id |
 
 索引 `(user_id,file_md5)`、`(status)`。
+
+### video_tags（视频标签，ch27）
+| 字段 | 说明 |
+|---|---|
+| id | 主键 |
+| video_id | videos.id |
+| name | 标签名（≤20 字，trim 后存；没有全局标签表，同名字符串即"同一个标签"） |
+| sort_order | 展示顺序，保存时重排为 0..n-1（单视频上限 10 个） |
+| created_at / updated_at | 创建/更新时间 |
+
+唯一约束 `uk_video_tags_video_name(video_id, name)`（防重复），索引 `idx_video_tags_name(name)`（按标签名筛选首页列表用）。
+写入时机：上传 merge → `finalizeVideo` 事务内；编辑标签 → `POST /api/videos/tags/{videoId}`（覆盖式，先校验后删写）。
 
 ### video_embeddings（视频向量，ch24）
 | 字段 | 说明 |
@@ -138,6 +152,6 @@ admins（独立表，无外键）
 
 review_status / review_reason / reviewer_id / reviewed_at / is_deleted / is_hidden / hide_reason / hidden_by（videos）、hidden_by_ban（comments/danmaku）、is_banned（users）、collection_id（video_uploads）、以及首页排序 4 个索引 + `idx_videos_review`。
 
-后续章节追加：`video_embeddings` 建表（ch24）、`videos.review_hint` 加列 + `audit_rules` 建表 + 12 条种子规则（ch26，按 title 判重幂等）。
+后续章节追加：`video_embeddings` 建表（ch24）、`videos.review_hint` 加列 + `audit_rules` 建表 + 12 条种子规则（ch26，按 title 判重幂等）、`video_tags` 建表 + `video_uploads.tags` 加列（ch27，`createVideoTagTableIfNotExists` / `addVideoUploadTagsColumnIfNotExists`）。
 
-> 验证迁移是否生效：看启动日志「数据库迁移完成/跳过：…」；查列：`SHOW COLUMNS FROM videos LIKE 'review%';`；ch26 另查 `SHOW COLUMNS FROM videos LIKE 'review_hint';`、`SELECT COUNT(*) FROM audit_rules;`（应为 12）。
+> 验证迁移是否生效：看启动日志「数据库迁移完成/跳过：…」；查列：`SHOW COLUMNS FROM videos LIKE 'review%';`；ch26 另查 `SHOW COLUMNS FROM videos LIKE 'review_hint';`、`SELECT COUNT(*) FROM audit_rules;`（应为 12）；ch27 另查 `SHOW TABLES LIKE 'video_tags';`、`SHOW INDEX FROM video_tags;`、`SHOW COLUMNS FROM video_uploads LIKE 'tags';`。

@@ -52,6 +52,8 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/follows/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/collects/users/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/collects/group/**").permitAll()
+                // ch27：首页标签栏匿名可看（标签是内容的公开元数据，写操作仍要求登录）
+                .requestMatchers(HttpMethod.GET, "/api/tags").permitAll()
                 .anyRequest().authenticated()
             )
             .exceptionHandling(ex -> ex

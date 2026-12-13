@@ -262,7 +262,7 @@ class ChunkedUploadServiceTest {
         finalizeResp.setVideoId(777L);
         finalizeResp.setFilename("final.mp4");
         finalizeResp.setUrl("/videos/final.mp4");
-        when(videoService.finalizeVideo(any(Path.class), eq("test.mp4"), eq("测试视频"), eq("简介"), eq(100L), isNull()))
+        when(videoService.finalizeVideo(any(Path.class), eq("test.mp4"), eq("测试视频"), eq("简介"), eq(100L), isNull(), isNull()))
                 .thenReturn(finalizeResp);
 
         UploadMergeRequest req = new UploadMergeRequest();
@@ -296,7 +296,7 @@ class ChunkedUploadServiceTest {
         req.setFileMd5("abc");
 
         assertThrows(IllegalArgumentException.class, () -> service.merge(req, 100L));
-        verify(videoService, never()).finalizeVideo(any(), any(), any(), any(), anyLong(), any());
+        verify(videoService, never()).finalizeVideo(any(), any(), any(), any(), anyLong(), any(), isNull());
     }
 
     @Test
@@ -310,7 +310,7 @@ class ChunkedUploadServiceTest {
         req.setFileMd5("different-md5");
 
         assertThrows(IllegalArgumentException.class, () -> service.merge(req, 100L));
-        verify(videoService, never()).finalizeVideo(any(), any(), any(), any(), anyLong(), any());
+        verify(videoService, never()).finalizeVideo(any(), any(), any(), any(), anyLong(), any(), isNull());
     }
 
     @Test
@@ -326,7 +326,7 @@ class ChunkedUploadServiceTest {
         VideoUploadResponse resp = service.merge(req, 100L);
 
         assertEquals(888L, resp.getVideoId());
-        verify(videoService, never()).finalizeVideo(any(), any(), any(), any(), anyLong(), any());
+        verify(videoService, never()).finalizeVideo(any(), any(), any(), any(), anyLong(), any(), isNull());
     }
 
     // ===== helper =====

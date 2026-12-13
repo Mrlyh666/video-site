@@ -25,6 +25,21 @@
         <el-form-item label="描述">
           <el-input v-model="form.description" type="textarea" :rows="3" placeholder="视频描述（所有文件共用，可选）" :disabled="uploading" />
         </el-form-item>
+        <el-form-item label="标签">
+          <el-select
+            v-model="form.tags"
+            multiple
+            filterable
+            allow-create
+            default-first-option
+            :multiple-limit="10"
+            placeholder="最多 10 个，可直接输入新标签"
+            :disabled="uploading"
+            style="width: 100%"
+          >
+            <el-option v-for="t in tagOptions" :key="t" :label="t" :value="t" />
+          </el-select>
+        </el-form-item>
         <el-form-item label="所属合集">
           <div class="collection-select-row">
             <el-select v-model="form.collectionId" placeholder="选择合集（所有文件共用，可选）" clearable :disabled="uploading" style="flex: 1;">
@@ -165,6 +180,7 @@ import SparkMD5 from 'spark-md5'
 import * as uploadApi from '../api/upload'
 import * as collectionApi from '../api/collection'
 import * as videoApi from '../api/video'
+import { listTags } from '../api/tag'
 
 const router = useRouter()
 const formRef = ref()
@@ -178,8 +194,13 @@ const MAX_FILE_CONCURRENT = 2        // 文件级并发数
 
 const form = reactive({
   description: '',
-  collectionId: null
+  collectionId: null,
+  // ch27：投稿时选的标签（所有文件共用），merge 阶段落库
+  tags: []
 })
+
+// 标签候选项：默认池 + 后端已有的视频标签，用户也可以直接输入新的
+const tagOptions = ref([])
 
 const myCollections = ref([])
 const showCreateDialog = ref(false)
@@ -422,7 +443,9 @@ async function uploadOneFile(task) {
       totalChunks,
       title: task.title,
       description: form.description,
-      collectionId: form.collectionId || undefined
+      collectionId: form.collectionId || undefined,
+      // 标签先在 init 落到 video_uploads，续传/刷新后仍能带上；merge 时再传一次作为最终值
+      tags: form.tags.length ? form.tags : undefined
     })
 
     // 3. 秒传命中
@@ -442,7 +465,7 @@ async function uploadOneFile(task) {
 
     // 5. 合并（进度 98-100%）
     task.progress = 99
-    await uploadApi.mergeUpload({ uploadId, fileMd5: md5 })
+    await uploadApi.mergeUpload({ uploadId, fileMd5: md5, tags: form.tags.length ? form.tags : undefined })
 
     task.progress = 100
     task.status = 'success'
@@ -503,7 +526,18 @@ async function retryTask(uid) {
 
 onMounted(() => {
   fetchMyCollections()
+  loadTagOptions()
 })
+
+/** 标签候选：后端已有的视频标签（拉不到就只剩手动输入） */
+async function loadTagOptions() {
+  try {
+    const res = await listTags()
+    tagOptions.value = (res.data || []).filter(t => t.name && !t.sortBy).map(t => t.name)
+  } catch (e) {
+    tagOptions.value = []
+  }
+}
 </script>
 
 <style scoped>

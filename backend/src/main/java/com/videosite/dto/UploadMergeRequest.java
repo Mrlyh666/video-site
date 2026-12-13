@@ -17,4 +17,10 @@ public class UploadMergeRequest {
     /** 文件 MD5，用于合并后完整性校验 */
     @NotBlank(message = "文件MD5不能为空")
     private String fileMd5;
+
+    /**
+     * ch27：合并时再次提交的标签（可空）。
+     * 为空时用 init 阶段存在 video_uploads.tags 里的那份——断点续传/刷新页面后仍能带上标签。
+     */
+    private java.util.List<String> tags;
 }

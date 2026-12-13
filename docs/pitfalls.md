@@ -220,6 +220,11 @@
 - **原因**：先 `count` 再写，库上没有约束；规则向量在 Caffeine 里缓存 1 小时。
 - **对策**：上限校验只允许在 `AuditRuleService` 一处做（新增/编辑启用态/开关都走它），`AuditRuleService` 每次写入都 `aiAuditService.invalidateRuleCache()`；线上若正常视频被大量标「重点看」，先调 `RULE_MIN_SIMILARITY`（默认 0.30）或规则正文，别急着改 prompt。
 
+### 8.9 覆盖式保存（先删后写）把校验放在删除之后就等于数据丢失
+- **现象**：`POST /api/videos/tags/9` 传 11 个标签被正确拒绝（返回"最多 10 个"），但再查视频标签全部消失；库里 `video_tags` 该视频 0 行。
+- **原因**：`replaceTags` 第一版是「先 `deleteByVideo(videoId)` 再 `saveTags(...)`」，`saveTags` 里的上限/长度校验抛异常时，删除已经提交（无事务）。
+- **对策**：覆盖式语义一律「解析+校验 → 删除 → 写入」，并给方法加 `@Transactional(rollbackFor = Exception.class)`；回归单测要断言非法输入时 `delete`/`insert` **一次都没调用**（`verify(mapper, never())`），只断言 `assertThrows` 挡不住这类 bug。2026-12-13 ch27 实测踩到并修复。
+
 ## 九、工具与环境
 
 - **`pwsh` 不存在时**：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts\verify.ps1`。

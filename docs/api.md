@@ -16,7 +16,7 @@
 
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
-| GET | `/api/videos` | 匿名 | 视频列表分页 `pageNum/pageSize` |
+| GET | `/api/videos` | 匿名 | 视频列表分页 `pageNum/pageSize`；可选 `tag=<标签名>` 按标签筛选（ch27，参数化子查询 `id IN (SELECT video_id FROM video_tags WHERE name = ?)`）；返回项含 `tags[]` |
 | GET | `/api/videos/search` | 匿名 | 关键词搜索 `keyword`（必填，>100 字符返回 400）/ `sortBy=relevance\|latest\|views`（白名单，非法值 400）/ 分页；LIKE 已转义；关键词高亮由前端做 |
 | GET | `/api/videos/recommendations` | 匿名 | 推荐列表（Caffeine 缓存，按热度/时间混合） |
 | GET | `/api/videos/{id}` | 匿名 | 详情；作者本人可看到自己未通过审核的（带 `reviewStatus/reviewReason/isHidden/hideReason`）；非作者看不到未审核/已隐藏 |
@@ -25,6 +25,14 @@
 | POST | `/api/videos/{id}/resubmit` | 登录 | 作者对已驳回视频重新提交审核 → PENDING |
 | POST | `/api/videos/ai-suggest` | 登录 | 上传页 AI 建议：body `{title(必填≤100), description(≤2000)}` → `{suggestedTags[], suggestedDescription, available}`；AI 未配置/超时/限流时 `available=false` 走降级，不阻断上传；只建议不落库（ch25） |
 | DELETE | `/api/videos/{id}` | 登录 | 作者删除自己的视频（软删 `is_deleted=1`） |
+| GET | `/api/videos/tags/{videoId}` | 匿名 | 某视频的标签名列表 `["前端","算法"]`（ch27） |
+| POST | `/api/videos/tags/{videoId}` | 登录 | **仅视频作者**；body `{tags:["前端","算法"]}`，覆盖式保存（空数组=清空）；上限 10 个、名字 ≤20 字，超限返回错误消息；失败时**不改动**已有标签（先校验后删写） |
+
+## 标签栏 `TagController` `/api/tags`
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| GET | `/api/tags` | 匿名 | 首页标签栏：默认标签（`sortBy=latest\|views`）+ 全站视频标签名（去重、按首次出现顺序）；**没有全局标签字典表，所以不提供增删改**（ch27） |
 
 ## 上传 `UploadController` `/api/upload`（全部登录）
 

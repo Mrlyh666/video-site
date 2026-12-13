@@ -244,7 +244,22 @@ CREATE TABLE IF NOT EXISTS audit_rules (
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- 迁移：videos 追加 AI 审核提示列（旁挂字段，不参与审核状态流转）
+-- ===== ch27：视频标签体系（视频与标签多对多） =====
+-- 标签归属视频，同一视频内唯一（uk_video_tags_video_name），sort_order 决定展示顺序
+CREATE TABLE IF NOT EXISTS video_tags (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    video_id BIGINT NOT NULL COMMENT '视频 ID，与 videos.id 关联',
+    name VARCHAR(50) NOT NULL COMMENT '标签名称（同一视频内唯一）',
+    sort_order INT NOT NULL DEFAULT 0 COMMENT '展示顺序，同一视频内从 0 递增',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_video_tags_video_name (video_id, name)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 标签按名称查询（首页标签筛选/去重列表用）
+CREATE INDEX IF NOT EXISTS idx_video_tags_name ON video_tags (name);
+
+-- 迁移：video_tags 追加（schema.sql 里已用 CREATE TABLE IF NOT EXISTS；此处为存量库兜底，幂等）
 -- 本文件每次启动都会执行（spring.sql.init.mode=always），因此必须幂等：
 -- 先查 information_schema 再决定是否 ALTER，列已存在时执行 SELECT 1。
 SET @videos_review_hint_exists = (
@@ -258,3 +273,16 @@ SET @videos_review_hint_ddl = IF(@videos_review_hint_exists = 0,
 PREPARE videos_review_hint_stmt FROM @videos_review_hint_ddl;
 EXECUTE videos_review_hint_stmt;
 DEALLOCATE PREPARE videos_review_hint_stmt;
+
+-- 迁移：video_uploads 追加"上传时选择的视频标签"列（ch27，幂等；与 VideoSchemaMigration 的 addColumnIfNotExists 互为兜底）
+SET @video_upload_tags_exists = (
+    SELECT COUNT(*) FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'video_uploads'
+      AND COLUMN_NAME = 'tags'
+);
+SET @video_upload_tags_ddl = IF(@video_upload_tags_exists = 0,
+    'ALTER TABLE video_uploads ADD COLUMN tags TEXT NULL COMMENT ''上传时选择的视频标签（逗号分隔）''',
+    'SELECT 1');
+PREPARE video_upload_tags_stmt FROM @video_upload_tags_ddl;
+EXECUTE video_upload_tags_stmt;
+DEALLOCATE PREPARE video_upload_tags_stmt;

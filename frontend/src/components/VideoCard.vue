@@ -21,6 +21,10 @@
       </el-avatar>
       <div class="info-text">
         <h3 class="title" v-html="displayTitle"></h3>
+        <!-- ch27：视频标签（最多 3 个，超出不显示；无标签时不渲染） -->
+        <div class="card-tags" v-if="visibleTags.length">
+          <span v-for="t in visibleTags" :key="t" class="card-tag">{{ t }}</span>
+        </div>
         <p class="desc-snippet" v-if="descriptionSnippet" v-html="descriptionSnippet"></p>
         <div class="channel-name" @click.stop="$router.push(`/user/${video.uploaderId}`)">
           {{ video.uploaderName || '未知用户' }}
@@ -77,6 +81,12 @@ const descriptionSnippet = computed(() => {
   if (titleMatched.value) return ''
   const part = snippet(props.video.description, props.highlightKeyword)
   return part ? highlight(part, props.highlightKeyword) : ''
+})
+
+// ch27：卡片上最多显示 3 个标签，多了会挤掉标题行
+const visibleTags = computed(() => {
+  const tags = props.video?.tags
+  return Array.isArray(tags) ? tags.slice(0, 3) : []
 })
 
 function formatDuration(seconds) {
@@ -232,6 +242,26 @@ function formatTime(createdAt) {
 }
 .channel-name:hover {
   color: #0f0f0f;
+}
+
+/* ch27：视频标签小胶囊 */
+.card-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 0 4px 0;
+}
+.card-tag {
+  font-size: 11px;
+  line-height: 16px;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: #f2f2f2;
+  color: #606060;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .stats {
   font-size: 12px;

@@ -15,6 +15,7 @@ import com.videosite.mapper.VideoMapper;
 import com.videosite.service.ai.AiAuditService;
 import com.videosite.service.ai.HybridRanker;
 import com.videosite.service.ai.VideoEmbeddingService;
+import com.videosite.service.VideoTagService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.CacheManager;
@@ -65,6 +66,12 @@ public class VideoService {
     @Autowired(required = false)
     private VideoEmbeddingService videoEmbeddingService;
 
+    /**
+     * ch27：视频标签服务，best-effort 持久化上传选择的标签（未装配时跳过，不影响上传）。
+     */
+    @Autowired(required = false)
+    private VideoTagService videoTagService;
+
     public VideoService(VideoMapper videoMapper, UserMapper userMapper, CollectionService collectionService,
                         VideoMetadataService videoMetadataService,
                         @Value("${video.upload-path:uploads/videos/}") String uploadPath,
@@ -96,11 +103,16 @@ public class VideoService {
      * @param title            视频标题
      * @param description      视频简介（可选）
      * @param uploaderId       上传者 ID
-     * @return VideoUploadResponse with videoId, filename, and url
+     * @param collectionId     所属合集 ID（可空）
+     * @param tags             上传时选择的视频标签（可空，不传则不持久化标签）
+     * <p>
+     * <b>标签持久化（ch27）</b>：放在 AI 审核调度之后、返回响应之前，best-effort——
+     * 标签写入失败只记日志，绝不影响上传结果（与 AI 调度的降级思路一致）。
+     * 方法本身仍无 {@code @Transactional}（上传路径不加事务是既定决策）。
      * @throws IllegalArgumentException if 文件格式不支持
      * @throws IOException if 文件操作失败
      */
-    public VideoUploadResponse finalizeVideo(Path mergedFile, String originalFilename, String title, String description, Long uploaderId, Long collectionId) throws IOException {
+    public VideoUploadResponse finalizeVideo(Path mergedFile, String originalFilename, String title, String description, Long uploaderId, Long collectionId, List<String> tags) throws IOException {
         // 1. 校验文件类型
         if (originalFilename == null) {
             throw new IllegalArgumentException("文件名不能为空");
@@ -157,7 +169,16 @@ public class VideoService {
         //    异步执行且吞异常，不影响上传结果；上传路径没有事务，所以这里是 best-effort 立即排程。
         scheduleAiAuditAfterCommit(video.getId());
 
-        // 7. 返回响应
+        // ch27：持久化上传选择的标签（best-effort，失败不影响上传结果）
+        if (videoTagService != null && tags != null && !tags.isEmpty()) {
+            try {
+                videoTagService.saveTags(video.getId(), tags);
+            } catch (Exception e) {
+                log.warn("视频标签持久化失败（不影响上传）：videoId={}, error={}", video.getId(), e.getMessage());
+            }
+        }
+
+        // 8. 返回响应
         VideoUploadResponse response = new VideoUploadResponse();
         response.setVideoId(video.getId());
         response.setFilename(relativePath);
@@ -175,11 +196,24 @@ public class VideoService {
      * @return Page<VideoListResponse>，包含上传者信息
      */
     public Page<VideoListResponse> getVideoList(int pageNum, int pageSize, String sortBy) {
+        return getVideoList(pageNum, pageSize, sortBy, null);
+    }
+
+    /**
+     * 首页列表（ch27 起支持按标签筛选）。
+     *
+     * @param tag 标签名，null/空白表示不筛选；用子查询而不是 join，避免和排序、分页语义打架
+     */
+    public Page<VideoListResponse> getVideoList(int pageNum, int pageSize, String sortBy, String tag) {
         Page<Video> page = new Page<>(pageNum, pageSize);
         LambdaQueryWrapper<Video> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(Video::getIsDeleted, 0)
                .eq(Video::getIsHidden, 0)
                .eq(Video::getReviewStatus, ReviewStatus.APPROVED);
+        if (tag != null && !tag.isBlank()) {
+            // {0} 由 MyBatis-Plus 转成占位符参数，不做字符串拼接
+            wrapper.apply("id IN (SELECT video_id FROM video_tags WHERE name = {0})", tag.trim());
+        }
         switch (sortBy) {
             case "views":
                 // 相同播放量之间用 id 兜底：MySQL 不保证同值顺序，翻页会重复/漏项
@@ -532,6 +566,18 @@ public class VideoService {
             }
         }
 
+        // ch27：标签也是批量查一次（video_id IN (...)），不按卡片逐条查
+        java.util.Map<Long, List<String>> tagMap = java.util.Map.of();
+        if (videoTagService != null) {
+            List<Long> videoIds = new ArrayList<>();
+            for (Video video : videos) {
+                if (video.getId() != null) {
+                    videoIds.add(video.getId());
+                }
+            }
+            tagMap = videoTagService.mapTagNames(videoIds);
+        }
+
         for (Video video : videos) {
             User uploader = uploaderMap.get(video.getUploaderId());
             VideoListResponse resp = new VideoListResponse();
@@ -549,6 +595,8 @@ public class VideoService {
             // 审核/下架状态：作者主页需要据此显示"审核中/已驳回/已下架"标签，其他人的列表永远是 APPROVED
             resp.setReviewStatus(video.getReviewStatus());
             resp.setIsHidden(video.getIsHidden());
+            List<String> tags = tagMap.get(video.getId());
+            resp.setTags(tags == null || tags.isEmpty() ? null : tags);
             records.add(resp);
         }
         return records;

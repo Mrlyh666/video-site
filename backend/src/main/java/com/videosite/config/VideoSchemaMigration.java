@@ -88,6 +88,9 @@ public class VideoSchemaMigration implements CommandLineRunner {
                 "TEXT NULL COMMENT 'AI 审核提示（JSON，旁挂字段，不参与审核状态流转）'");
         createTableIfNotExists("audit_rules", AUDIT_RULES_DDL);
         seedAuditRules();
+        // ch27：视频标签表（schema.sql 与存量库兜底迁移）
+        createVideoTagTableIfNotExists();
+        addVideoUploadTagsColumnIfNotExists();
     }
 
     /**
@@ -146,6 +149,32 @@ public class VideoSchemaMigration implements CommandLineRunner {
                     SEED_AUDIT_RULES.length, inserted);
         } catch (Exception e) {
             log.warn("数据库迁移跳过：审核规则种子写入失败：{}", e.getMessage());
+        }
+    }
+
+    /**
+     * ch27：视频标签表（存量库兜底，schema.sql 里已有 CREATE TABLE IF NOT EXISTS；
+     * 这里再确保一次，保证已存在的库升级时也能自动建表）。
+     * <p>
+     * 幂等：DDL 自带 IF NOT EXISTS；索引先查 INFORMATION_SCHEMA.STATISTICS 再建。
+     */
+    private void createVideoTagTableIfNotExists() {
+        try {
+            jdbcTemplate.execute(
+                "CREATE TABLE IF NOT EXISTS video_tags ("
+                    + "id BIGINT AUTO_INCREMENT PRIMARY KEY,"
+                    + "video_id BIGINT NOT NULL COMMENT '视频 ID，与 videos.id 关联',"
+                    + "name VARCHAR(50) NOT NULL COMMENT '标签名称（同一视频内唯一）',"
+                    + "sort_order INT NOT NULL DEFAULT 0 COMMENT '展示顺序，同一视频内从 0 递增',"
+                    + "created_at DATETIME DEFAULT CURRENT_TIMESTAMP,"
+                    + "updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,"
+                    + "UNIQUE KEY uk_video_tags_video_name (video_id, name)"
+                    + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
+            );
+            log.info("数据库迁移完成：video_tags 表已就绪");
+            createIndexIfNotExists("idx_video_tags_name", "video_tags", "name");
+        } catch (Exception e) {
+            System.err.println("  ⚠️ 创建 video_tags 表失败: " + e.getMessage());
         }
     }
 
@@ -352,9 +381,18 @@ public class VideoSchemaMigration implements CommandLineRunner {
     }
 
     /**
-     * 创建索引（不存在则创建）。
-     * 通过查询 INFORMATION_SCHEMA.STATISTICS 判断索引是否存在。
+     * 添加 video_uploads.tags 列（不存在则添加），用于保存上传时选择的视频标签。
      */
+    private void addVideoUploadTagsColumnIfNotExists() {
+        try {
+            jdbcTemplate.execute(
+                "ALTER TABLE video_uploads ADD COLUMN tags TEXT NULL "
+                    + "COMMENT '上传时选择的视频标签（逗号分隔）'");
+            log.info("数据库迁移完成：video_uploads.tags 列添加成功");
+        } catch (Exception e) {
+            log.info("数据库迁移跳过：video_uploads.tags 列已存在");
+        }
+    }
     private void createIndexIfNotExists(String indexName, String tableName, String columnSpec) {
         try {
             List<Map<String, Object>> rows = jdbcTemplate.queryForList(
