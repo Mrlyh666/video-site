@@ -42,6 +42,9 @@ backend/backend-restart.log
 .env
 .env.local
 
+# AI 设置本地密钥文件（ch28，未设 AI_CONFIG_ENC_KEY 时的回退；不入库）
+backend/data/
+
 # OS files
 Thumbs.db
 

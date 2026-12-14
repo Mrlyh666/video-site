@@ -52,6 +52,11 @@
 - **原因**：`application.yml:6` / `application-prod.yml:5` 的默认 `MYSQL_HOST:192.168.1.101`。
 - **对策**：本地启动前 `$env:MYSQL_HOST='localhost'; $env:MYSQL_PASSWORD='1234'`，或改本机 profile。
 
+### 2.6 Docker 里 AI 设置加密密钥文件不持久化（ch28）
+- **现象**：本地开发一切正常（密钥自动生成到 `data/ai-config.key`），部署容器后管理页保存的 api-key 全部解不开，AI 功能集体降级，日志报 AES 解密失败。
+- **原因**：compose WORKDIR 是 `/app`，部署每次重建容器，相对路径的密钥文件随容器层丢失；库里密文还在，解密口令没了。
+- **对策**：Docker 部署**必须**在 `.env` 提供 `AI_CONFIG_ENC_KEY`（ch28 起 compose 已把它显式加进 `backend.environment`）；密钥一旦丢失等于库中密文全部作废，只能清空 `app_config` 里的 api-key 行重存。本地密钥文件目录 `backend/data/` 已进 `.gitignore`，勿提交。
+
 ## 三、数据库与 SQL
 
 ### 3.1 只改 `schema.sql`，已有库没变
@@ -224,6 +229,11 @@
 - **现象**：`POST /api/videos/tags/9` 传 11 个标签被正确拒绝（返回"最多 10 个"），但再查视频标签全部消失；库里 `video_tags` 该视频 0 行。
 - **原因**：`replaceTags` 第一版是「先 `deleteByVideo(videoId)` 再 `saveTags(...)`」，`saveTags` 里的上限/长度校验抛异常时，删除已经提交（无事务）。
 - **对策**：覆盖式语义一律「解析+校验 → 删除 → 写入」，并给方法加 `@Transactional(rollbackFor = Exception.class)`；回归单测要断言非法输入时 `delete`/`insert` **一次都没调用**（`verify(mapper, never())`），只断言 `assertThrows` 挡不住这类 bug。2026-12-13 ch27 实测踩到并修复。
+
+### 8.10 清除 api-key = 粘滞空串，不会回落 env（ch28）
+- **现象**：管理页「清除密钥」后 AI 立即不可用，重启后端也没恢复——明明 `.env` 里还有 `AI_CHAT_API_KEY`。
+- **原因**：ch28 生效语义是「DB 行存在即生效（含空串）」；清除 = 写空串行，启动补种只插缺失键、不改已有行，所以空串是粘滞的，env 里的旧 key 不会兜底。
+- **对策**：这是设计语义（页面即配置源），不是 bug；真要回到 env 默认得删库行（`DELETE FROM app_config WHERE config_key='ai.chat.api-key'`）再重启。排查 AI 降级时先看 `app_config` 对应键是不是空串，别急着改 env。
 
 ## 九、工具与环境
 

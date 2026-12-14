@@ -20,9 +20,24 @@
 
 compose 关键点：
 
-- `backend.environment` 里只有 MYSQL_HOST/PASSWORD/JWT_SECRET，**AI_* 和环境变量必须靠 `env_file: - .env` 注入**（ch25 部署时补的），否则 `ai-search`/`ai-suggest` 会静默降级。
+- `backend.environment` 里显式注入 MYSQL_HOST/PASSWORD、JWT_SECRET + **AI_CONFIG_ENC_KEY（ch28 新增，AI 设置加密密钥，见下表）**；其余 `AI_*` 靠 `env_file: - .env` 注入（ch25 部署时在服务器 compose 上补的），否则 `ai-search`/`ai-suggest` 会静默降级。
 - `backend.extra_hosts: host.docker.internal:host-gateway` + `MYSQL_HOST=host.docker.internal`：容器连宿主机上的 MySQL。
 - `nginx` 挂 `./nginx-docker.conf`（含 `/api` 反代与 `/ws` WebSocket 升级）和 `/usr/share/nginx/html:ro`。
+
+### 环境变量（.env / 容器 env）
+
+| 变量 | 作用 | 备注 |
+|---|---|---|
+| `MYSQL_HOST` / `MYSQL_PASSWORD` | 数据库地址/密码 | compose 显式注入；容器内 `host.docker.internal` 连宿主 MySQL |
+| `JWT_SECRET` | JWT 签名密钥 | ≥32 字符 |
+| `VIDEO_UPLOADPATH` / `AVATAR_UPLOADPATH` | 上传/头像落盘路径 | 容器内指向 `/data` 挂载 |
+| `AI_CHAT_*` / `AI_EMBED_*` / `AI_RERANK_*` | AI 三路能力的 env 默认值（enabled/baseUrl/apiKey/model/…） | ch25 引入；**ch28 起仅作首次启动补种的默认值**，之后以库里 `app_config` 为准（DB 优先于 env） |
+| `AI_CONFIG_ENC_KEY` | AI 设置加密密钥（ch28） | 管理页保存的 api-key 用 AES-GCM 加密入库，此变量是解密口令（PBKDF2 派生）。**Docker 部署必须设置**：compose WORKDIR 是 /app，相对路径的密钥文件随容器层丢失，不设则库中密文全部不可解密 |
+| `ai.connect-timeout-seconds` / `ai.read-timeout-seconds` / `ai.suggest.tags` / `ai.suggest.cache-minutes` | AI 全局参数默认值 | yml 键；同样仅作补种默认，管理页「全局参数」分组可在线改 |
+
+> **ch28 起「改 AI 配置不再需要登服务器」**：管理页「AI 设置」保存即生效（客户端按版本号惰性重建，无需重启），换模型/换 key/调超时/改建议标签都在页面上点。唯一必须留在 `.env` 的是 `AI_CONFIG_ENC_KEY`——它是解密库中密文的口令，丢了密文就全部作废。
+>
+> 本地开发不设 `AI_CONFIG_ENC_KEY` 时，首次启动会在 `backend/data/ai-config.key` 自动生成密钥文件（`.gitignore` 已忽略 `backend/data/`；POSIX 环境建议 `chmod 600` 仅属主可读）。该文件只适合本地，容器里必须用环境变量（见 pitfalls 2.6）。
 
 ## 1. 本机构建
 

@@ -76,5 +76,5 @@ curl.exe -s "http://localhost:8080/api/videos?pageNum=1&pageSize=3"
 | [docs/pitfalls.md](docs/pitfalls.md) | 按模块分类的踩坑清单（现象→原因→对策） | 遇到怪问题或部署前 |
 | [docs/deployment.md](docs/deployment.md) | 服务器 192.168.1.101 的部署/回滚步骤与上线验收清单 | 每次上线或回滚前 |
 
-历史决策与章节过程在 `dev-notes/`（ch01–ch27，按功能章节组织）。
+历史决策与章节过程在 `dev-notes/`（ch01–ch28，按功能章节组织）。
 一句话流程：**architecture.md 定位改动点 → data-model.md 核对字段 → api.md 核对接口 → pitfalls.md 避坑 → verify.ps1 验收**。

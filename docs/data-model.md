@@ -1,6 +1,6 @@
 # 数据模型
 
-> 库 `video_site`，16 张表，DDL 以 `backend/src/main/resources/schema.sql` 为准。
+> 库 `video_site`，18 张表，DDL 以 `backend/src/main/resources/schema.sql` 为准。（ch27 加 `video_tags` 时计数漏更新为 17，ch28 一并修正）
 > **改结构时必须同时改 `schema.sql` 和 `config/VideoSchemaMigration.java`**（无 Flyway，已有库靠启动迁移）。
 
 ## 关系总览
@@ -18,6 +18,7 @@ videos 1───N comments / danmaku / video_likes / video_collects / video_col
 videos 1───N video_tags     (video_id, name, sort_order；唯一约束 video_id+name，ch27)
 videos 1───1 video_embeddings  (视频向量，ch24；AI 搜索用)
 audit_rules                   (独立表，无外键，AI 审核规则库，ch26)
+app_config                    (独立表，无外键，AI 设置键值配置，ch28)
 admins（独立表，无外键）
 ```
 
@@ -136,6 +137,17 @@ admins（独立表，无外键）
 
 迁移首次启动灌 12 条种子规则（按 `title` 判重，幂等），其中「正常技术教程」是白样本锚点。规则改动后需在管理端对具体视频点「重新分析」才会重算，旧提示靠 `rulesVersion` 自动失效。
 
+### app_config（AI 设置键值配置，ch28）
+| 字段 | 说明 |
+|---|---|
+| config_key | 主键，如 `ai.chat.model`（全部 18 个键见 `AiSettingsService.KEY_*` 常量） |
+| config_value | TEXT；`is_secret=1` 时为 AES-GCM 密文（Base64，随机 12 字节 IV 前置存储） |
+| is_secret | 1 = 密文（三个 api-key 键），0 = 明文 |
+| updated_at | MySQL `ON UPDATE CURRENT_TIMESTAMP` 维护；代码回写时必须把实体时间戳置 null（同 audit_rules 的坑，见 pitfalls 8.3） |
+| updated_by | `system`（启动补种）/ `admin`（页面保存） |
+
+生效语义：**DB 行存在即生效（含空串），无行才回落 env/yml 默认**；启动补种只插缺失键、绝不改写已有行。清除 api-key = 写空串（粘滞，重启后仍为空）。读取带 60s Caffeine 缓存，写后失效并递增客户端版本号触发热重建（见 architecture.md §4.7）。
+
 ## 状态语义速查
 
 | 需求 | 条件 |
@@ -152,6 +164,6 @@ admins（独立表，无外键）
 
 review_status / review_reason / reviewer_id / reviewed_at / is_deleted / is_hidden / hide_reason / hidden_by（videos）、hidden_by_ban（comments/danmaku）、is_banned（users）、collection_id（video_uploads）、以及首页排序 4 个索引 + `idx_videos_review`。
 
-后续章节追加：`video_embeddings` 建表（ch24）、`videos.review_hint` 加列 + `audit_rules` 建表 + 12 条种子规则（ch26，按 title 判重幂等）、`video_tags` 建表 + `video_uploads.tags` 加列（ch27，`createVideoTagTableIfNotExists` / `addVideoUploadTagsColumnIfNotExists`）。
+后续章节追加：`video_embeddings` 建表（ch24）、`videos.review_hint` 加列 + `audit_rules` 建表 + 12 条种子规则（ch26，按 title 判重幂等）、`video_tags` 建表 + `video_uploads.tags` 加列（ch27，`createVideoTagTableIfNotExists` / `addVideoUploadTagsColumnIfNotExists`）、`app_config` 建表（ch28，`createTableIfNotExists`）+ `AiSettingsInitializer` 启动补种 18 个键（只插缺失键，幂等）。
 
-> 验证迁移是否生效：看启动日志「数据库迁移完成/跳过：…」；查列：`SHOW COLUMNS FROM videos LIKE 'review%';`；ch26 另查 `SHOW COLUMNS FROM videos LIKE 'review_hint';`、`SELECT COUNT(*) FROM audit_rules;`（应为 12）；ch27 另查 `SHOW TABLES LIKE 'video_tags';`、`SHOW INDEX FROM video_tags;`、`SHOW COLUMNS FROM video_uploads LIKE 'tags';`。
+> 验证迁移是否生效：看启动日志「数据库迁移完成/跳过：…」；查列：`SHOW COLUMNS FROM videos LIKE 'review%';`；ch26 另查 `SHOW COLUMNS FROM videos LIKE 'review_hint';`、`SELECT COUNT(*) FROM audit_rules;`（应为 12）；ch27 另查 `SHOW TABLES LIKE 'video_tags';`、`SHOW INDEX FROM video_tags;`、`SHOW COLUMNS FROM video_uploads LIKE 'tags';`；ch28 另查 `SELECT COUNT(*) FROM app_config;`（补种后应为 18）。
