@@ -35,6 +35,19 @@ public class VideoSchemaMigration implements CommandLineRunner {
             + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
 
     /**
+     * ch28：AI 设置键值配置表建表 DDL（schema.sql 里同一份）。
+     * is_secret=1 表示 config_value 为 AES-GCM 密文（见 SecretCipher）。
+     */
+    private static final String APP_CONFIG_DDL =
+        "CREATE TABLE IF NOT EXISTS app_config ("
+            + "config_key VARCHAR(100) PRIMARY KEY,"
+            + "config_value TEXT NOT NULL,"
+            + "is_secret TINYINT NOT NULL DEFAULT 0,"
+            + "updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,"
+            + "updated_by VARCHAR(50) NOT NULL DEFAULT 'admin'"
+            + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
+
+    /**
      * 第二十六章：12 条种子审核规则，元素顺序为 {标题, 正文, 分类}。
      * 正文就是喂给模型的规则原文；最后一条是"正常技术教程"白样本，用来锚定"这不违规"。
      */
@@ -91,6 +104,8 @@ public class VideoSchemaMigration implements CommandLineRunner {
         // ch27：视频标签表（schema.sql 与存量库兜底迁移）
         createVideoTagTableIfNotExists();
         addVideoUploadTagsColumnIfNotExists();
+        // ch28：AI 设置键值配置表（schema.sql 与存量库兜底迁移）
+        createTableIfNotExists("app_config", APP_CONFIG_DDL);
     }
 
     /**
