@@ -110,6 +110,10 @@ class AiAuditGoldenEvalTest {
                 chatBaseUrl, chatApiKey, chatModel, maxTokens);
         EmbeddingClient embeddingClient = new EmbeddingClient(transport, objectMapper,
                 embedBaseUrl, embedApiKey, embedModel, embedDim);
+        AiSettingsService aiSettings = mock(AiSettingsService.class);
+        when(aiSettings.chatClient()).thenReturn(chatClient);
+        when(aiSettings.embeddingClient()).thenReturn(embeddingClient);
+        when(aiSettings.chatModel()).thenReturn(chatModel);
 
         // 12 条种子规则直接取自生产迁移类，保证评测与线上规则完全一致（复制一份迟早会漂移）
         List<AuditRule> rules = seedRulesFromMigration();
@@ -120,7 +124,7 @@ class AiAuditGoldenEvalTest {
         VideoMapper videoMapper = mock(VideoMapper.class);
 
         AiAuditService service = new AiAuditService(
-                chatClient, embeddingClient, auditRuleMapper, videoMapper, objectMapper, chatModel);
+                aiSettings, auditRuleMapper, videoMapper, objectMapper);
 
         // ===== 逐条判定（每条样本一次 chat 调用）=====
         int truePositive = 0;

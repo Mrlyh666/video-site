@@ -17,6 +17,7 @@ import com.videosite.mapper.AuditRuleMapper;
 import com.videosite.mapper.UserMapper;
 import com.videosite.mapper.VideoMapper;
 import com.videosite.service.ai.AiAuditService;
+import com.videosite.service.ai.AiSettingsService;
 import com.videosite.service.ai.ChatClient;
 import com.videosite.service.ai.EmbeddingClient;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
@@ -1067,8 +1068,12 @@ class VideoServiceTest {
                 .thenReturn("{\"riskLevel\":\"low\",\"suggestion\":\"通过\",\"reasons\":[],\"ruleRefs\":[]}");
 
         VideoMetadataService realMetadata = new VideoMetadataService(videoMapper, durationProbe, tempDir.toString());
-        AiAuditService realAudit = new AiAuditService(chatClient, embeddingClient, auditRuleMapper,
-                videoMapper, new ObjectMapper(), "test-model");
+        AiSettingsService aiSettings = mock(AiSettingsService.class);
+        when(aiSettings.chatClient()).thenReturn(chatClient);
+        lenient().when(aiSettings.embeddingClient()).thenReturn(embeddingClient);
+        when(aiSettings.chatModel()).thenReturn("test-model");
+        AiAuditService realAudit = new AiAuditService(aiSettings, auditRuleMapper,
+                videoMapper, new ObjectMapper());
         VideoService service = new VideoService(videoMapper, userMapper, collectionService, realMetadata,
                 tempDir.toString(), cacheManager, realAudit);
 

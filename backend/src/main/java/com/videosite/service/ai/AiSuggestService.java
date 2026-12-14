@@ -4,12 +4,10 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -36,22 +34,17 @@ public class AiSuggestService {
             {"tags":["标签1","标签2"],"description":"建议简介"}
             """;
 
-    private final ChatClient chatClient;
+    private final AiSettingsService settings;
     private final ObjectMapper objectMapper;
-    private final List<String> allowedTags;
-    private final Cache<String, Suggestion> cache;
 
-    public AiSuggestService(ChatClient chatClient,
-                            ObjectMapper objectMapper,
-                            @Value("${ai.suggest.tags:}") String tagsCsv,
-                            @Value("${ai.suggest.cache-minutes:30}") long cacheMinutes) {
-        this.chatClient = chatClient;
+    /** 建议结果缓存；TTL 变化时惰性重建（见 {@link #cache()}）。 */
+    private Cache<String, Suggestion> cache;
+    /** 当前缓存实例构建时用的 TTL（分钟）。 */
+    private int cacheTtlMinutes = -1;
+
+    public AiSuggestService(AiSettingsService settings, ObjectMapper objectMapper) {
+        this.settings = settings;
         this.objectMapper = objectMapper;
-        this.allowedTags = parseTags(tagsCsv);
-        this.cache = Caffeine.newBuilder()
-                .maximumSize(2000)
-                .expireAfterWrite(Duration.ofMinutes(Math.max(1, cacheMinutes)))
-                .build();
     }
 
     public record Suggestion(List<String> tags, String description) {
@@ -62,13 +55,14 @@ public class AiSuggestService {
      * @param description 视频简介（可为空）
      */
     public Suggestion suggest(String title, String description) {
+        List<String> allowedTags = settings.suggestTags();
         if (allowedTags.isEmpty()) {
             throw new AiUnavailableException("未配置建议标签集（ai.suggest.tags）");
         }
         String safeTitle = safe(title);
         String safeDescription = safe(description);
         String cacheKey = safeTitle + '\u0000' + safeDescription;
-        Suggestion cached = cache.getIfPresent(cacheKey);
+        Suggestion cached = cache().getIfPresent(cacheKey);
         if (cached != null) {
             return cached;
         }
@@ -76,14 +70,14 @@ public class AiSuggestService {
         String userPrompt = "标题：" + safeTitle
                 + "\n简介：" + (safeDescription.isEmpty() ? "（无）" : safeDescription)
                 + "\n可选标签：" + String.join(" / ", allowedTags);
-        String raw = chatClient.complete(SYSTEM_PROMPT, userPrompt);
-        Suggestion suggestion = parse(raw);
+        String raw = settings.chatClient().complete(SYSTEM_PROMPT, userPrompt);
+        Suggestion suggestion = parse(raw, allowedTags);
         cache.put(cacheKey, suggestion);
         return suggestion;
     }
 
     /** 解析模型输出：容忍 ```json 代码块和 JSON 前后的多余文字，标签过滤白名单。 */
-    Suggestion parse(String raw) {
+    Suggestion parse(String raw, List<String> allowedTags) {
         String json = extractJson(raw);
         try {
             JsonNode root = objectMapper.readTree(json);
@@ -120,15 +114,20 @@ public class AiSuggestService {
         return text.substring(start, end + 1);
     }
 
-    private static List<String> parseTags(String tagsCsv) {
-        if (tagsCsv == null || tagsCsv.isBlank()) {
-            return List.of();
+    /**
+     * 结果缓存按当前配置的 TTL 惰性重建：设置页改了缓存时长后，下一次 suggest
+     * 即使用新 TTL 的新缓存实例（旧实例直接丢弃，不迁移）。
+     */
+    private synchronized Cache<String, Suggestion> cache() {
+        int minutes = Math.max(1, settings.getInt(AiSettingsService.KEY_SUGGEST_CACHE_MINUTES));
+        if (cache == null || cacheTtlMinutes != minutes) {
+            cache = Caffeine.newBuilder()
+                    .maximumSize(2000)
+                    .expireAfterWrite(Duration.ofMinutes(minutes))
+                    .build();
+            cacheTtlMinutes = minutes;
         }
-        return Arrays.stream(tagsCsv.split(","))
-                .map(String::trim)
-                .filter(tag -> !tag.isEmpty())
-                .distinct()
-                .toList();
+        return cache;
     }
 
     private static String safe(String text) {

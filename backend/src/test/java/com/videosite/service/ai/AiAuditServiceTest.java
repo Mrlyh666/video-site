@@ -34,6 +34,7 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -53,6 +54,8 @@ class AiAuditServiceTest {
     private ChatClient chatClient;
     @Mock
     private EmbeddingClient embeddingClient;
+    @Mock
+    private AiSettingsService settings;
     @Mock
     private AuditRuleMapper auditRuleMapper;
     @Mock
@@ -74,7 +77,10 @@ class AiAuditServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new AiAuditService(chatClient, embeddingClient, auditRuleMapper, videoMapper, objectMapper, MODEL);
+        lenient().when(settings.chatClient()).thenReturn(chatClient);
+        lenient().when(settings.embeddingClient()).thenReturn(embeddingClient);
+        lenient().when(settings.chatModel()).thenReturn(MODEL);
+        service = new AiAuditService(settings, auditRuleMapper, videoMapper, objectMapper);
     }
 
     // ===== 解析与降级 =====

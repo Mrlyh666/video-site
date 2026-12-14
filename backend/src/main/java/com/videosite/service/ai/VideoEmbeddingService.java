@@ -24,16 +24,16 @@ public class VideoEmbeddingService {
     private static final Logger log = LoggerFactory.getLogger(VideoEmbeddingService.class);
 
     private final VideoEmbeddingMapper embeddingMapper;
-    private final EmbeddingClient embeddingClient;
+    private final AiSettingsService settings;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    public VideoEmbeddingService(VideoEmbeddingMapper embeddingMapper, EmbeddingClient embeddingClient) {
+    public VideoEmbeddingService(VideoEmbeddingMapper embeddingMapper, AiSettingsService settings) {
         this.embeddingMapper = embeddingMapper;
-        this.embeddingClient = embeddingClient;
+        this.settings = settings;
     }
 
     public boolean isEnabled() {
-        return embeddingClient.isEnabled();
+        return settings.embeddingClient().isEnabled();
     }
 
     /**
@@ -51,7 +51,7 @@ public class VideoEmbeddingService {
         }
         List<float[]> vectors;
         try {
-            vectors = embeddingClient.embedAll(texts);
+            vectors = settings.embeddingClient().embedAll(texts);
         } catch (Exception e) {
             log.warn("批量向量化失败，本轮跳过：{}", e.getMessage());
             return 0;
@@ -72,7 +72,7 @@ public class VideoEmbeddingService {
         if (video == null || video.getId() == null || !isEnabled()) {
             return;
         }
-        save(video.getId(), embeddingClient.embed(buildText(video)));
+        save(video.getId(), settings.embeddingClient().embed(buildText(video)));
     }
 
     public void delete(long videoId) {
@@ -86,7 +86,7 @@ public class VideoEmbeddingService {
         if (!isEnabled()) {
             return List.of();
         }
-        return searchVector(embeddingClient.embed(query), topK);
+        return searchVector(settings.embeddingClient().embed(query), topK);
     }
 
     public List<Long> searchVector(float[] queryVector, int topK) {
@@ -130,7 +130,7 @@ public class VideoEmbeddingService {
         }
         VideoEmbedding entity = new VideoEmbedding();
         entity.setVideoId(videoId);
-        entity.setModel(embeddingClient.getModel());
+        entity.setModel(settings.embeddingClient().getModel());
         entity.setDim(vector.length);
         entity.setVec(json);
         if (embeddingMapper.selectById(videoId) == null) {

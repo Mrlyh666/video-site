@@ -3,9 +3,11 @@ package com.videosite.service;
 import com.videosite.entity.Video;
 import com.videosite.entity.VideoEmbedding;
 import com.videosite.mapper.VideoEmbeddingMapper;
+import com.videosite.service.ai.AiSettingsService;
 import com.videosite.service.ai.EmbeddingClient;
 import com.videosite.service.ai.VideoEmbeddingService;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -32,6 +34,9 @@ class VideoEmbeddingServiceTest {
     @Mock
     private EmbeddingClient embeddingClient;
 
+    @Mock
+    private AiSettingsService settings;
+
     private VideoEmbeddingService service;
 
     @BeforeAll
@@ -51,7 +56,12 @@ class VideoEmbeddingServiceTest {
     }
 
     private VideoEmbeddingService newService() {
-        return new VideoEmbeddingService(videoEmbeddingMapper, embeddingClient);
+        return new VideoEmbeddingService(videoEmbeddingMapper, settings);
+    }
+
+    @BeforeEach
+    void stubSettings() {
+        when(settings.embeddingClient()).thenReturn(embeddingClient);
     }
 
     @Test

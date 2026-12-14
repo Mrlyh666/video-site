@@ -13,7 +13,6 @@ import com.videosite.mapper.AuditRuleMapper;
 import com.videosite.mapper.VideoMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
@@ -95,28 +94,22 @@ public class AiAuditService {
             6. 不得输出任何"如何规避审核/规避检测"的建议。
             """;
 
-    private final ChatClient chatClient;
-    private final EmbeddingClient embeddingClient;
+    private final AiSettingsService settings;
     private final AuditRuleMapper auditRuleMapper;
     private final VideoMapper videoMapper;
     private final ObjectMapper objectMapper;
-    private final String chatModel;
     private final Cache<String, RuleVectors> ruleVectorCache;
     /** 正在判定的视频 id（in-flight 去重）：同一视频并发触发时只让一个真正调模型。 */
     private final ConcurrentHashMap<Long, Boolean> inFlight = new ConcurrentHashMap<>();
 
-    public AiAuditService(ChatClient chatClient,
-                          EmbeddingClient embeddingClient,
+    public AiAuditService(AiSettingsService settings,
                           AuditRuleMapper auditRuleMapper,
                           VideoMapper videoMapper,
-                          ObjectMapper objectMapper,
-                          @Value("${ai.chat.model:}") String chatModel) {
-        this.chatClient = chatClient;
-        this.embeddingClient = embeddingClient;
+                          ObjectMapper objectMapper) {
+        this.settings = settings;
         this.auditRuleMapper = auditRuleMapper;
         this.videoMapper = videoMapper;
         this.objectMapper = objectMapper;
-        this.chatModel = chatModel;
         this.ruleVectorCache = Caffeine.newBuilder()
                 .maximumSize(8)
                 .expireAfterWrite(Duration.ofHours(1))
@@ -270,7 +263,7 @@ public class AiAuditService {
 
             HintDraft draft;
             try {
-                String raw = chatClient.complete(SYSTEM_PROMPT, userPrompt);
+                String raw = settings.chatClient().complete(SYSTEM_PROMPT, userPrompt);
                 draft = parseModelOutput(raw, hits);
             } catch (AiUnavailableException e) {
                 log.warn("AI 审核降级（模型不可用）：videoId={}, error={}", video.getId(), e.getMessage());
@@ -310,7 +303,7 @@ public class AiAuditService {
                 draft.ruleRefs(),
                 hash,
                 rulesVersion,
-                chatModel,
+                settings.chatModel(),
                 LocalDateTime.now().withNano(0).toString(),
                 elapsedMs,
                 draft.degraded(),
@@ -371,7 +364,7 @@ public class AiAuditService {
             for (AuditRule rule : rules) {
                 contents.add(rule.getContent() == null ? "" : rule.getContent());
             }
-            List<float[]> vectors = embeddingClient.embedAll(contents);
+            List<float[]> vectors = settings.embeddingClient().embedAll(contents);
             if (vectors == null || vectors.size() != rules.size()) {
                 throw new AiUnavailableException("规则向量条数不符：期望 " + rules.size()
                         + "，实际 " + (vectors == null ? 0 : vectors.size()));
@@ -399,7 +392,7 @@ public class AiAuditService {
         }
         float[] queryVector;
         try {
-            queryVector = embeddingClient.embed(safe(video.getTitle()) + "\n" + safe(video.getDescription()));
+            queryVector = settings.embeddingClient().embed(safe(video.getTitle()) + "\n" + safe(video.getDescription()));
         } catch (Exception e) {
             log.warn("AI 审核：查询向量生成失败，降级为无规则命中：{}", e.getMessage());
             return List.of();

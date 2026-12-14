@@ -10,10 +10,12 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class AiSuggestServiceTest {
 
-    private static final String TAGS = "游戏,攻略,动画,音乐";
+    private static final List<String> TAG_LIST = List.of("游戏", "攻略", "动画", "音乐");
 
     private ChatClient chatReturning(String content) {
         String escaped = content.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n");
@@ -23,7 +25,11 @@ class AiSuggestServiceTest {
     }
 
     private AiSuggestService service(ChatClient chatClient) {
-        return new AiSuggestService(chatClient, new ObjectMapper(), TAGS, 30);
+        AiSettingsService settings = mock(AiSettingsService.class);
+        when(settings.chatClient()).thenReturn(chatClient);
+        when(settings.suggestTags()).thenReturn(TAG_LIST);
+        when(settings.getInt(AiSettingsService.KEY_SUGGEST_CACHE_MINUTES)).thenReturn(30);
+        return new AiSuggestService(settings, new ObjectMapper());
     }
 
     @Test
@@ -32,7 +38,7 @@ class AiSuggestServiceTest {
         AiSuggestService service = service(chatReturning("{}"));
 
         AiSuggestService.Suggestion s = service.parse(
-                "{\"tags\":[\"游戏\",\"电商\",\"动画\",\"游戏\",\"音乐\",\"攻略\",\"生活\"],\"description\":\"通关实况\"}");
+                "{\"tags\":[\"游戏\",\"电商\",\"动画\",\"游戏\",\"音乐\",\"攻略\",\"生活\"],\"description\":\"通关实况\"}", TAG_LIST);
 
         assertEquals(List.of("游戏", "动画", "音乐"), s.tags());
         assertEquals("通关实况", s.description());
@@ -44,7 +50,7 @@ class AiSuggestServiceTest {
         AiSuggestService service = service(chatReturning("{}"));
 
         AiSuggestService.Suggestion s = service.parse(
-                "好的，建议如下：\n```json\n{\"tags\":[\"攻略\"],\"description\":\"新手入门\"}\n```\n以上。");
+                "好的，建议如下：\n```json\n{\"tags\":[\"攻略\"],\"description\":\"新手入门\"}\n```\n以上。", TAG_LIST);
 
         assertEquals(List.of("攻略"), s.tags());
         assertEquals("新手入门", s.description());
@@ -57,7 +63,7 @@ class AiSuggestServiceTest {
         String longDesc = "长".repeat(200);
 
         AiSuggestService.Suggestion s = service.parse(
-                "{\"tags\":[],\"description\":\"" + longDesc + "\"}");
+                "{\"tags\":[],\"description\":\"" + longDesc + "\"}", TAG_LIST);
 
         assertEquals(AiSuggestService.DESCRIPTION_MAX, s.description().length());
     }
@@ -67,7 +73,7 @@ class AiSuggestServiceTest {
     void test_parseRejectsNonJson() {
         AiSuggestService service = service(chatReturning("{}"));
 
-        assertThrows(AiUnavailableException.class, () -> service.parse("抱歉，我无法给出建议"));
+        assertThrows(AiUnavailableException.class, () -> service.parse("抱歉，我无法给出建议", TAG_LIST));
     }
 
     @Test
@@ -107,7 +113,10 @@ class AiSuggestServiceTest {
             calls.incrementAndGet();
             return new AiTransport.Response(200, "{}");
         }, new ObjectMapper(), "https://example.test/v1", "k", "m", 256);
-        AiSuggestService service = new AiSuggestService(chat, new ObjectMapper(), "", 30);
+        AiSettingsService settings = mock(AiSettingsService.class);
+        when(settings.suggestTags()).thenReturn(List.of());
+        when(settings.chatClient()).thenReturn(chat);
+        AiSuggestService service = new AiSuggestService(settings, new ObjectMapper());
 
         assertThrows(AiUnavailableException.class, () -> service.suggest("标题", ""));
         assertEquals(0, calls.get());
@@ -122,5 +131,22 @@ class AiSuggestServiceTest {
 
         assertTrue(s.tags().isEmpty());
         assertEquals("随手拍", s.description());
+    }
+
+    @Test
+    @DisplayName("suggest：settings 返回的标签名单变化后立即生效（旧 @Value 字段会冻结在构造时）")
+    void tagsChange_appliesImmediately() {
+        AiSettingsService settings = mock(AiSettingsService.class);
+        when(settings.suggestTags()).thenReturn(List.of("游戏", "攻略"), List.of("动画", "音乐"));
+        when(settings.getInt(AiSettingsService.KEY_SUGGEST_CACHE_MINUTES)).thenReturn(30);
+        when(settings.chatClient())
+                .thenReturn(chatReturning("{\"tags\":[\"游戏\",\"动画\"],\"description\":\"实况\"}"));
+        AiSuggestService service = new AiSuggestService(settings, new ObjectMapper());
+
+        AiSuggestService.Suggestion first = service.suggest("标题一", "");
+        AiSuggestService.Suggestion second = service.suggest("标题二", "");
+
+        assertEquals(List.of("游戏"), first.tags(), "第一次调用按名单 A 过滤");
+        assertEquals(List.of("动画"), second.tags(), "名单改为 B 后，新调用必须立即用新名单");
     }
 }
