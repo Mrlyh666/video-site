@@ -62,6 +62,7 @@
 - Docker 部署必须显式提供 `AI_CONFIG_ENC_KEY`（compose 已注入），否则容器重建后密钥文件丢失、密文解不开（pitfalls 2.6）。
 - 无头浏览器截图无法目视复核，以上浏览器结论以 DOM 断言为准。
 - 3000 端口被占时 vite 自动落 3001，前端联调前先确认 dev server 归属（哪个 worktree 起的）。
+- 服务器上线（Step 5）未执行：controller 完成前服务器仍用旧 compose，`AI_CONFIG_ENC_KEY` 未注入，免登服务器改配置在 192.168.1.101 上尚未生效。
 
 ## 7. 学到的
 

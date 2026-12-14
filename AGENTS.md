@@ -71,7 +71,7 @@ curl.exe -s "http://localhost:8080/api/videos?pageNum=1&pageSize=3"
 | 文档 | 内容 | 什么时候读 |
 |---|---|---|
 | [docs/architecture.md](docs/architecture.md) | 分层、5 条关键链路（认证/上传分片/WS/审核状态机/封禁处置）、启动迁移、**改动清单模板** | 每次开工 |
-| [docs/api.md](docs/api.md) | 14 个 Controller 的接口表：路径/方法/权限/参数/返回值 | 改接口或联调前 |
+| [docs/api.md](docs/api.md) | 17 个 Controller 的接口表：路径/方法/权限/参数/返回值 | 改接口或联调前 |
 | [docs/data-model.md](docs/data-model.md) | 14 张表关系、状态字段语义（review_status/is_hidden/hidden_by/ban_status） | 改表、写 SQL 前 |
 | [docs/pitfalls.md](docs/pitfalls.md) | 按模块分类的踩坑清单（现象→原因→对策） | 遇到怪问题或部署前 |
 | [docs/deployment.md](docs/deployment.md) | 服务器 192.168.1.101 的部署/回滚步骤与上线验收清单 | 每次上线或回滚前 |
