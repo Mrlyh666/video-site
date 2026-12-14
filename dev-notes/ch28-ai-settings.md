@@ -24,7 +24,7 @@
 | DTO | `dto/AiSettingsView.java`（内嵌 CapabilityView/GlobalView）、`dto/AiSettingsUpdateRequest.java` | view 只回 `apiKeyMasked`，永不回明文 |
 | Service | `service/ai/AiSettingsService.java` | 18 个键常量、DB-wins 读取（Caffeine 60s）、`updateGroup` 校验+写库+缓存失效+版本号+1、客户端 bundle 惰性重建、掩码、test 临时客户端 |
 | Controller | `controller/AiSettingsController.java` | GET/PUT/test 三端点，管理员权限（沿用既有 `/api/admin` 规则） |
-| 前端 | `views/admin/AiSettings.vue`、`api/admin.js:114-127`、`router/index.js:99-101` | 四卡片（Chat/Embed/Rerank/全局参数）+ 保存/测试连接 + 掩码展示；`/admin/ai-settings` 路由（`meta.requiresAdmin`） |
+| 前端 | `views/admin/AiSettings.vue`、`api/admin.js:114-127`、`router/index.js:99-101` | 四卡片（Chat/Embed/Rerank/全局参数）+ 保存/测试连接 + 掩码展示；`/admin/ai-settings` 路由（保护机制：`/admin` 前缀守卫 + `admin_token`，见 router/index.js:113-131） |
 | 部署/文档 | `deploy/docker-compose.yml`、`deploy/.env.example`、`.gitignore`、`docs/*`、`AGENTS.md`、本文件 | compose environment 注入 `AI_CONFIG_ENC_KEY`；`backend/data/` 进 `.gitignore`；文档同步（表数 17→18、接口、坑） |
 
 ## 3. 关键实现点

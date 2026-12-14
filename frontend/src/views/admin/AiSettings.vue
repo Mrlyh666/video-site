@@ -288,6 +288,7 @@ function validateCapability(cap) {
     }
   }
   if ((form.model || '').trim().length > MODEL_MAX) return `model 长度不能超过 ${MODEL_MAX} 字符`
+  if ((form.apiKey || '').trim() === '-') return 'apiKey 不能为 "-"：请使用清除按钮'
   if ((form.apiKey || '').trim().length > API_KEY_MAX) return `apiKey 长度不能超过 ${API_KEY_MAX} 字符`
   if (cap === 'chat' && form.maxTokens != null
       && (form.maxTokens < MAX_TOKENS_MIN || form.maxTokens > MAX_TOKENS_MAX)) {

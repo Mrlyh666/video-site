@@ -85,6 +85,35 @@ class SecretCipherTest {
         assertEquals(PLAIN_TEXT, second.decrypt(encrypted), "第二次构造应复用已持久化的密钥");
     }
 
+    @Test
+    @DisplayName("同 env encKey 构造的两个 cipher 可互通加解密（生产 Docker 走的分支）")
+    void test_env_key_interop() {
+        // encKey 非空时走 PBKDF2 派生分支，不依赖密钥文件（keyPath 仅为占位）
+        SecretCipher first = new SecretCipher("env-enc-key-material",
+                tempDir.resolve("env-a.key").toString());
+        String encrypted = first.encrypt(PLAIN_TEXT);
+
+        SecretCipher second = new SecretCipher("env-enc-key-material",
+                tempDir.resolve("env-b.key").toString());
+
+        assertEquals(PLAIN_TEXT, second.decrypt(encrypted), "同 env 密钥应跨实例互通");
+    }
+
+    @Test
+    @DisplayName("不同 env encKey 解密抛 IllegalStateException（配置密文损坏或密钥不匹配）")
+    void test_env_key_mismatch() {
+        SecretCipher first = new SecretCipher("env-key-a",
+                tempDir.resolve("mismatch-a.key").toString());
+        String encrypted = first.encrypt(PLAIN_TEXT);
+
+        SecretCipher other = new SecretCipher("env-key-b",
+                tempDir.resolve("mismatch-b.key").toString());
+
+        IllegalStateException ex = assertThrows(IllegalStateException.class,
+                () -> other.decrypt(encrypted));
+        assertTrue(ex.getMessage().contains("配置密文损坏或密钥不匹配"));
+    }
+
     /** 翻转密文中间的一个字符（'A'↔'B' 都在 Base64 字母表内，保证密文仍可解码）。 */
     private String flipOneChar(String cipherText) {
         char[] chars = cipherText.toCharArray();

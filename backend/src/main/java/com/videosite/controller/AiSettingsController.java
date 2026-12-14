@@ -98,7 +98,7 @@ public class AiSettingsController {
             response.setMessage("连接成功");
         } catch (Exception e) {
             response.setOk(false);
-            response.setMessage(abbreviate(e.getMessage()));
+            response.setMessage(abbreviate(e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()));
         }
         response.setLatencyMs(System.currentTimeMillis() - start);
         return Result.success(response);
