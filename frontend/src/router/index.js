@@ -94,6 +94,11 @@ const routes = [
         path: 'audit-rules',
         name: 'AdminAuditRules',
         component: () => import('../views/admin/AdminAuditRules.vue')
+      },
+      {
+        path: 'ai-settings',
+        name: 'AdminAiSettings',
+        component: () => import('../views/admin/AiSettings.vue')
       }
     ]
   }
