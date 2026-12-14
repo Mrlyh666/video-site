@@ -59,6 +59,9 @@ ai:
     # 建议标签白名单：模型只能从中选，防止自造分类；改这里即可调整可选标签
     tags: ${AI_SUGGEST_TAGS:游戏,攻略,动画,音乐,科技,生活,影视,美食,旅行,学习,搞笑,体育}
     cache-minutes: ${AI_SUGGEST_CACHE_MINUTES:30}
+  config:
+    enc-key: ${AI_CONFIG_ENC_KEY:}
+    key-path: ${AI_CONFIG_KEY_PATH:data/ai-config.key}
 
 logging:
   level:

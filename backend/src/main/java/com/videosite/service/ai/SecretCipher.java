@@ -2,6 +2,8 @@ package com.videosite.service.ai;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
 
 import javax.crypto.Cipher;
 import javax.crypto.SecretKey;
@@ -30,6 +32,7 @@ import java.util.Base64;
  * null/空入参直接返回 null；解密失败（密文被篡改、密钥不匹配等）统一抛
  * IllegalStateException("配置密文损坏或密钥不匹配")。
  */
+@Component
 public class SecretCipher {
 
     private static final Logger log = LoggerFactory.getLogger(SecretCipher.class);
@@ -60,7 +63,8 @@ public class SecretCipher {
      * @param encKey  配置 ai.config.enc-key（env AI_CONFIG_ENC_KEY）；非空则 PBKDF2 派生密钥
      * @param keyPath 配置 ai.config.key-path；enc-key 为空时从这里加载/创建密钥文件
      */
-    public SecretCipher(String encKey, String keyPath) {
+    public SecretCipher(@Value("${ai.config.enc-key:}") String encKey,
+                        @Value("${ai.config.key-path:data/ai-config.key}") String keyPath) {
         this.key = resolveKey(encKey, keyPath);
     }
 
