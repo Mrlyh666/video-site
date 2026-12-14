@@ -163,6 +163,16 @@
 | GET | `/api/admin/comments` | 评论列表（分页） |
 | DELETE | `/api/admin/comments/{id}` | 删除评论 |
 
+## AI 设置 `AiSettingsController` `/api/admin/ai-settings`（全部管理员，ch28）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/admin/ai-settings` | 三路能力 + 全局参数：`chat/embed/rerank` 各含 `available/enabled/baseUrl/model/apiKeyMasked`（chat 另有 `maxTokens`，embed 另有 `dim`）；`global` 含 `connectTimeoutSeconds/readTimeoutSeconds/suggestTags[]/suggestCacheMinutes`。**api-key 只回掩码**（≥8 位 `前3****后4`，否则 `****`），任何情况下不回全文 |
+| PUT | `/api/admin/ai-settings/{group}` | 分组保存，`group ∈ chat/embed/rerank/global`；body 传该组要改的字段（能力组：`enabled/baseUrl/model/apiKey` + chat 的 `maxTokens`；全局组：`connectTimeoutSeconds/readTimeoutSeconds/suggestTags/suggestCacheMinutes`）。**校验全部通过才写库**（一条失败整体不写）。apiKey 语义：`null/""`=保持不变、`"-"`=清除（库里写空串，粘滞：不回落 env、重启补种也不恢复）、其它=新密钥（AES-GCM 加密入库）。成功返回最新视图；校验失败 → `{"code":500,"message":"..."}`（如 `未知的配置分组：bad`、`baseUrl 必须以 http:// 或 https:// 开头`、`maxTokens 必须在 64–4096 之间`） |
+| POST | `/api/admin/ai-settings/test` | 测试连接：body `{capability, baseUrl, model, apiKey}`（apiKey 空 = 用已存值，页面只有掩码拿不到明文）；发一次最小真实请求（chat 补全 maxTokens=8 / embed 单文本 / rerank 两文档，固定 10s 超时），返回 `{ok, latencyMs, message}`；失败如 `{"ok":false,"message":"AI 请求失败：…","latencyMs":268}`；**不落库**，临时客户端用完即弃 |
+
+> 保存即生效：PUT 成功后客户端按版本号惰性重建，下一次 AI 请求就用新配置，**无需重启**（链路见 architecture.md §4.7）。
+
 ## 健康检查
 
 | 方法 | 路径 | 权限 | 说明 |

@@ -47,6 +47,7 @@ const navItems = [
   { path: '/admin/videos', label: '视频管理' },
   { path: '/admin/comments', label: '评论管理' },
   { path: '/admin/audit-rules', label: '审核规则' },
+  { path: '/admin/ai-settings', label: 'AI 设置' },
 ]
 
 const currentTitle = computed(() => {

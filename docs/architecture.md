@@ -9,21 +9,22 @@
 |---|---|
 | 前端 | Vue 3.5（`<script setup>`）· Vite 5 · Vue Router · Pinia · Axios · Element Plus · Vitest + jsdom |
 | 后端 | Spring Boot 3.5.9 · Spring Security + jjwt 0.12.6 · Spring WebSocket · MyBatis-Plus 3.5.17 · Caffeine 3.1.8 · JCodec 0.2.5 |
-| 数据库 | MySQL 8（`video_site` 库，16 张表） |
+| 数据库 | MySQL 8（`video_site` 库，18 张表） |
 | 部署 | Docker Compose（backend + nginx）· Nginx 反代 · 服务器 `192.168.1.101:8080` |
 
 ## 2. 目录结构
 
 ```
 backend/src/main/java/com/videosite/
-├── controller/    14 个 REST Controller（见 docs/api.md）
-├── service/       17 个领域服务类（Video/ChunkedUpload/VideoMetadata/Admin/AuditRule/User/
-│                  Comment/Danmaku/Like/Collect/Collection/Follow/Message/Notification/BanStatus/PreviewTicket/UploadCleanup）
+├── controller/    17 个 REST Controller（含 ch28 AiSettingsController；见 docs/api.md）
+├── service/       18 个领域服务类（Video/ChunkedUpload/VideoMetadata/Admin/AuditRule/User/
+│                  Comment/Danmaku/Like/Collect/Collection/Follow/Message/Notification/BanStatus/PreviewTicket/UploadCleanup/VideoTag）
 │   └── ai/        AI 组件与异常类（ChatClient · EmbeddingClient · AiTransport/JdkHttpTransport · RerankClient ·
-│                  HybridRanker · VideoEmbeddingService · AiSuggestService · AiAuditService · AiUnavailableException）
-├── mapper/        16 个 MyBatis-Plus Mapper（接口 + @Select 自定义 SQL）
-├── entity/        16 个实体（与 16 张表一一对应）
-├── dto/           35 个请求/响应 DTO
+│                  HybridRanker · VideoEmbeddingService · AiSuggestService · AiAuditService · AiUnavailableException ·
+│                  AiSettingsService · SecretCipher）
+├── mapper/        18 个 MyBatis-Plus Mapper（接口 + @Select 自定义 SQL）
+├── entity/        18 个实体（与 18 张表一一对应）
+├── dto/           41 个请求/响应 DTO
 ├── common/        JwtUtil · Result 统一返回 · GlobalExceptionHandler · ReviewStatus 审核状态常量
 ├── config/        SecurityConfig · JwtAuthenticationFilter · WebSocketConfig · WebConfig（静态资源）·
 │                  MybatisPlusConfig（分页/乐观锁）· CacheConfig（Caffeine）· AsyncConfig · VideoSchemaMigration
@@ -35,16 +36,16 @@ backend/src/main/resources/
 └── static/                                  线上包内的前端 dist（构建时拷入）
 
 frontend/src/
-├── views/         10 个用户端页面 + views/admin/ 6 个管理端页面（dashboard/users/videos/comments/audit-rules/login）
+├── views/         10 个用户端页面 + views/admin/ 7 个管理端页面（dashboard/users/videos/comments/audit-rules/ai-settings/login）
 ├── components/    AppLayout · AppHeader · AppSidebar · AdminLayout · VideoCard · DanmakuLayer · danmakuUtils
-├── api/           request.js（axios 实例 + 拦截器）+ 8 个业务模块（video/upload/social/collection/danmaku/notification/search/admin）
+├── api/           request.js（axios 实例 + 拦截器）+ 9 个业务模块（video/upload/social/collection/danmaku/notification/search/tag/admin；ch28 的 AI 设置接口在 admin.js）
 ├── stores/        user · admin · ws
 ├── composables/   useDanmakuSettings · useVideoVolume · useSearchHistory
 └── utils/         highlight.js（关键词高亮切分）· reviewHint.js（AI 审核提示解析与文案）
 
 deploy/            docker-compose.yml · docker-deploy.sh · nginx.conf / nginx-docker.conf · 备份脚本
 scripts/           verify.ps1（前后端一键验收）· new-chapter-worktree.sh
-dev-notes/         按章节的开发记录（ch01–ch26），历史决策与踩坑的原始出处
+dev-notes/         按章节的开发记录（ch01–ch28），历史决策与踩坑的原始出处
 ```
 
 ## 3. 分层与依赖方向
@@ -130,17 +131,25 @@ Controller (HTTP/JSON) ──→ Service (业务 + 事务) ──→ Mapper (MyB
 
 降级：模型未配置/超时/返回不可解析，一律写 `degraded=true` + `degradedReason`（`ai-unavailable`／`bad-json`／`unexpected`／`in-flight`），`riskLevel=null`、建议固定「人工重点看」，**上传与审核流程零影响**。模型超时由 `ai.connect-timeout-seconds=5` / `ai.read-timeout-seconds=30` 控制。
 
+### 4.7 AI 设置管理（`service/ai/AiSettingsService.java`，ch28）
+
+**管理页是事实上的配置源**：`app_config` 表（18 个键）存 AI 三路能力（chat/embed/rerank）+ 全局参数，api-key 用 AES-GCM 加密（`SecretCipher`；密钥来自环境变量 `AI_CONFIG_ENC_KEY`，本地未设时自动生成到 `data/ai-config.key`）。生效语义 **DB 行存在即生效（含空串），无行才回落 env/yml 默认**；启动时 `AiSettingsInitializer` 只补种缺失键、绝不改写已有行——所以「清除 api-key」写下的粘滞空串在重启后依然生效。
+
+链路：管理页 PUT `/api/admin/ai-settings/{group}` → `AiSettingsService.updateGroup`（校验全部通过才写库）→ 读缓存 `invalidateAll()` + 客户端版本号 +1 → `ChatClient/EmbeddingClient/RerankClient/JdkHttpTransport` 按版本号**惰性重建**（双重检查 + volatile，客户端类零改动）→ 下一次 AI 请求（ai-search/ai-suggest/ai-audit/向量化）即用新配置，**无需重启**。读取带 60s Caffeine 缓存；`available = enabled && baseUrl 非空 && apiKey 非空`；api-key 对外只回掩码（≥8 位 `前3****后4`，否则 `****`）。
+
+测试连接（`POST /api/admin/ai-settings/test`）用表单值构建**临时**客户端发一次最小请求（固定 10s 超时、chat maxTokens=8），不落库、不打印 key。§4.6 的 `ai.connect-timeout-seconds` / `ai.read-timeout-seconds` 现由全局分组在线管理，env/yml 值只作补种默认。
+
 ## 5. 启动与数据库迁移
 
 - 无 Flyway。**DDL 变更必须同时改 `schema.sql`（新库）和 `VideoSchemaMigration.run()`（已有库，启动时幂等执行）**。
 - `VideoSchemaMigration`（`config/VideoSchemaMigration.java:32`）当前 run() 里有 **12 个加列/回填步骤 + 10 个索引创建**：videos 的 is_deleted / is_hidden / hide_reason / hidden_by / review_status / review_reason / reviewer_id / reviewed_at、comments/danmaku 的 hidden_by_ban、users 的 is_banned、video_uploads 的 collection_id（其中 review_status 含存量回填 APPROVED 与默认值修改）；索引含 danmaku、video_uploads、notifications 以及 videos 的 4 个排序索引 + idx_videos_review。
-- ch24 起还有两张「建表」步骤：`video_embeddings`（AI 向量检索）、`audit_rules`（ch26 审核规则库，建表后灌 12 条种子规则，幂等）；ch26 另给 videos 加了旁挂列 `review_hint`。加列/建表都抽成了通用 `addColumnIfNotExists(table,column,ddl)` / `createTableIfNotExists(table,ddl)`——先查 `information_schema` 再决定是否执行 DDL。
+- ch24 起还有「建表」步骤：`video_embeddings`（AI 向量检索）、`audit_rules`（ch26 审核规则库，建表后灌 12 条种子规则，幂等）、`app_config`（ch28 AI 设置键值表）；ch26 另给 videos 加了旁挂列 `review_hint`。加列/建表都抽成了通用 `addColumnIfNotExists(table,column,ddl)` / `createTableIfNotExists(table,ddl)`——先查 `information_schema` 再决定是否执行 DDL。ch28 的启动补种不在迁移里，由独立的 `AiSettingsInitializer` 做（只插 `app_config` 缺失键，幂等）。
 - 顺序：加列（ADD COLUMN）→ 存量回填（如 review_status 回填 APPROVED）→ 改默认值 → 加索引；每步独立 try/catch，失败只 warn 不阻断启动。
 - 新库首次部署时手工 `mysql < schema.sql`；已有库靠启动迁移，**不要**在部署脚本里重复导 schema（会覆盖数据）。
 
 ## 6. 前端结构
 
-- 路由：`frontend/src/router/index.js`。用户端路由在 `AppLayout` 内（首页/搜索/视频/投稿/私信/通知/收藏/个人主页/合集/登录/注册），管理端 6 页在 `AdminLayout` 内（`/admin/dashboard|users|videos|comments|audit-rules` + 登录页），`meta.requiresAuth` / `meta.requiresAdmin` 由全局前置守卫处理跳转。
+- 路由：`frontend/src/router/index.js`。用户端路由在 `AppLayout` 内（首页/搜索/视频/投稿/私信/通知/收藏/个人主页/合集/登录/注册），管理端 7 页在 `AdminLayout` 内（`/admin/dashboard|users|videos|comments|audit-rules|ai-settings` + 登录页），`meta.requiresAuth` / `meta.requiresAdmin` 由全局前置守卫处理跳转。
 - 状态：`stores/user.js`（token/用户信息/登录登出）、`stores/admin.js`、`stores/ws.js`（连接、消息分发、未读数）。
 - 请求：`api/request.js` 统一 baseURL `/api`、注入 token、401 清理登录态并跳登录、错误统一 `ElMessage.error`（带 `silent: true` 的请求不弹，如 AI 重跑）。
 - 组件：`AppLayout`（顶栏+侧边栏+`<router-view>`）、`AdminLayout`、`VideoCard`、`DanmakuLayer`（弹幕渲染）。
@@ -159,7 +168,7 @@ Controller (HTTP/JSON) ──→ Service (业务 + 事务) ──→ Mapper (MyB
 backend 容器 ──→ MySQL 8.4（容器或 192.168.1.101:3306）
 ```
 
-数据卷：`${VIDEO_DATA_DIR:-/srv/wd/data}/videos|chunks|avatars|db-data`。环境变量：`MYSQL_HOST/MYSQL_PASSWORD/VIDEO_UPLOADPATH/AVATAR_UPLOADPATH/JWT_SECRET`（见 `.env.example`）。
+数据卷：`${VIDEO_DATA_DIR:-/srv/wd/data}/videos|chunks|avatars|db-data`。环境变量：`MYSQL_HOST/MYSQL_PASSWORD/JWT_SECRET/VIDEO_UPLOADPATH/AVATAR_UPLOADPATH/AI_CONFIG_ENC_KEY`（其余 `AI_*` 见 `.env.example` 与 docs/deployment.md 的环境变量表）。
 
 ## 8. 改动清单模板（agent 照着填，防漏改）
 

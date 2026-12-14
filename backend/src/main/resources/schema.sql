@@ -286,3 +286,13 @@ SET @video_upload_tags_ddl = IF(@video_upload_tags_exists = 0,
 PREPARE video_upload_tags_stmt FROM @video_upload_tags_ddl;
 EXECUTE video_upload_tags_stmt;
 DEALLOCATE PREPARE video_upload_tags_stmt;
+
+-- ===== ch28：AI 设置（app_config 键值配置表） =====
+-- 管理端 AI 设置页的持久化配置；is_secret=1 表示 config_value 为 AES-GCM 密文（见 SecretCipher）
+CREATE TABLE IF NOT EXISTS app_config (
+    config_key VARCHAR(100) PRIMARY KEY,
+    config_value TEXT NOT NULL,
+    is_secret TINYINT NOT NULL DEFAULT 0,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    updated_by VARCHAR(50) NOT NULL DEFAULT 'admin'
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

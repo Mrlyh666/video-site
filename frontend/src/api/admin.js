@@ -106,3 +106,23 @@ export function setAuditRuleEnabled(id, enabled) {
 export function deleteAuditRule(id) {
   return request.delete(`/admin/audit-rules/${id}`)
 }
+
+// ===== 第二十八章：AI 设置 =====
+
+/** AI 设置视图（三路能力 + 全局参数；api-key 只回掩码，永不回全文） */
+export function getAiSettings() {
+  return request.get('/admin/ai-settings')
+}
+
+/**
+ * 分组保存（group ∈ chat / embed / rerank / global），成功后返回最新视图。
+ * apiKey 语义与后端对齐：空 = 保持不变，"-" = 清除（不回落环境变量）。
+ */
+export function updateAiSettingGroup(group, data) {
+  return request.put(`/admin/ai-settings/${group}`, data)
+}
+
+/** 测试连接：拿表单当前值发一次最小真实请求，返回 { ok, latencyMs, message } */
+export function testAiSetting(data) {
+  return request.post('/admin/ai-settings/test', data)
+}

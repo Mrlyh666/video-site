@@ -99,7 +99,7 @@ git add -A; git commit -m "feat(ch28): app_config 表与配置密钥加密（AES
   - `AiSettingsView view()`（`dto/AiSettingsView.java` 同步创建：嵌套静态类 `CapabilityView{available,enabled,baseUrl,model,apiKeyMasked,maxTokens,dim}` 与 `GlobalView{connectTimeoutSeconds,readTimeoutSeconds,suggestTags,suggestCacheMinutes}`，字段 `chat/embed/rerank/global`）
   - `void seedMissingKeys()`
 
-16 个键常量：`public static final String KEY_CHAT_ENABLED = "ai.chat.enabled";` 等（chat: enabled/base-url/api-key/model/max-tokens；embed: enabled/base-url/api-key/model/dim；rerank: enabled/base-url/api-key/model；global: ai.connect-timeout-seconds / ai.read-timeout-seconds / ai.suggest.tags / ai.suggest.cache-minutes）。
+18 个键常量：`public static final String KEY_CHAT_ENABLED = "ai.chat.enabled";` 等（chat: enabled/base-url/api-key/model/max-tokens；embed: enabled/base-url/api-key/model/dim；rerank: enabled/base-url/api-key/model；global: ai.connect-timeout-seconds / ai.read-timeout-seconds / ai.suggest.tags / ai.suggest.cache-minutes）。
 
 - [ ] **Step 1: 写失败测试 `AiSettingsServiceTest`**
 
@@ -109,7 +109,7 @@ Mockito 单测：mock `AppConfigMapper`（`selectById` 返回 null 或构造的 
 3. `update_clearKey_survivesSeed`：先 updateGroup 写入 key，再 updateGroup(apiKey="-") 清除 → `seedMissingKeys()` 后（模拟重启）`get(api-key)` 仍为空串（**不是** env 默认）——实现「补种只填不存在的键」+「清除=写空串」
 4. `update_keepKey_whenBlank`：updateGroup 时 apiKey=null → 库中旧值不变
 5. `update_rebuildsClients`：updateGroup 改 baseUrl → `chatClient()` 返回新实例（旧引用 != 新引用）
-6. `view_masksApiKey`：存入 `sk-1234567890abcd` → `view().chat.apiKeyMasked == "sk-1****abcd"` 且 `view()` 序列化 JSON 不含全文
+6. `view_masksApiKey`：存入 `sk-1234567890abcd` → `view().chat.apiKeyMasked == "sk-****abcd"`（前3位）且 `view()` 序列化 JSON 不含全文
 7. `update_rejectsBadUrl`：baseUrl=`ftp://x` → IllegalArgumentException
 8. `update_rejectsBadGroup`：group=`nope` → IllegalArgumentException
 9. `update_globalValidation`：超时 0 / 标签 51 个 / 缓存 0 分钟 → 各抛 IllegalArgumentException
@@ -122,11 +122,11 @@ Expected: 编译失败
 
 - [ ] **Step 3: 实现**
 
-- env 默认层：构造器 `@Value` 注入 16 个键的 env 默认（`${AI_CHAT_BASE_URL:}` 等，与 application.yml 现值一致；`ai.chat.model` 默认 `Qwen/Qwen2.5-7B-Instruct`）。
+- env 默认层：构造器 `@Value` 注入 18 个键的 env 默认（`${AI_CHAT_BASE_URL:}` 等，与 application.yml 现值一致；`ai.chat.model` 默认 `Qwen/Qwen2.5-7B-Instruct`）。
 - 值缓存：`Cache<String, Optional<String>>`（Caffeine，expireAfterWrite 60s）；`updateGroup` 写库（selectById→insert 或 updateById，`is_secret` 按是否 apiKey 列）后 `invalidateAll()` + `version++`。
 - 客户端 bundle：`volatile record Clients(long version, AiTransport t, ChatClient c, EmbeddingClient e, RerankClient r)`；访问时 version 不符则按当前配置重建（客户端构造器签名见 AiConfig.java:24-53 原样搬运）。
 - `updateGroup` 校验（IllegalArgumentException 中文消息）：group 白名单；baseUrl http(s):// 且 ≤300；model ≤100；apiKey ≤200（null/""=保持，"-"=写空串）；chat maxTokens 64–4096；global 超时 1–60、标签 trim 去重去空 ≤50 个且每个 ≤20、缓存 1–1440。
-- `seedMissingKeys()`：对 16 键逐个 `selectById==null` 才 insert（env 默认值，api-key 加密）。
+- `seedMissingKeys()`：对 18 键逐个 `selectById==null` 才 insert（env 默认值，api-key 加密）。
 - `AiSettingsInitializer implements CommandLineRunner`：仅调 `seedMissingKeys()`（schema.sql 先于所有 runner 建表，无顺序问题）。
 
 - [ ] **Step 4: 跑测试确认通过**

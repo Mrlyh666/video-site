@@ -25,6 +25,9 @@ services:
       - MYSQL_PASSWORD=${MYSQL_PASSWORD}
       # JWT 签名密钥（至少32字符）：通过环境变量或 .env 文件注入，部署前设置 JWT_SECRET
       - JWT_SECRET=${JWT_SECRET}
+      # AI 设置加密密钥（ch28）：compose WORKDIR 是 /app，相对路径的密钥文件随容器层丢失，
+      # 不提供此变量则库中密文全部不可解密——部署前必须在 .env 生成 AI_CONFIG_ENC_KEY
+      - AI_CONFIG_ENC_KEY=${AI_CONFIG_ENC_KEY}
     volumes:
       - ${VIDEO_DATA_DIR:-/srv/wd/data}:/data:rw
     extra_hosts:
