@@ -121,6 +121,54 @@
       </div>
     </div>
 
+    <!-- 私密 Tab（仅作者可见）：像合集一样给私密视频一个专属栏位 -->
+    <div v-if="activeTab === 'private'" class="video-section">
+      <div v-if="privateVideos.length === 0" class="empty-state">
+        <div class="empty-icon">🔒</div>
+        <p>没有私密视频，在投稿视频或播放页可把视频设为私密</p>
+      </div>
+      <template v-else>
+        <p class="private-count">共 {{ privateTotal }} 个私密视频，仅自己可见</p>
+        <div class="video-grid">
+          <div v-for="video in privateVideos" :key="video.id" class="video-card-wrap">
+            <VideoCard :video="video" />
+            <div class="video-actions">
+              <el-tooltip
+                :disabled="!flipToPublicDisabledReason(video)"
+                :content="flipToPublicDisabledReason(video)"
+                placement="top"
+              >
+                <span>
+                  <el-button
+                    size="small"
+                    type="primary"
+                    plain
+                    :disabled="!!flipToPublicDisabledReason(video)"
+                    @click.stop="handleFlipVisibility(video)"
+                  >转公开</el-button>
+                </span>
+              </el-tooltip>
+              <el-button
+                size="small"
+                type="danger"
+                plain
+                @click.stop="handleDeleteVideo(video)"
+              >撤下</el-button>
+            </div>
+          </div>
+        </div>
+        <div class="pagination-wrap">
+          <el-pagination
+            v-model:current-page="privatePageNum"
+            :page-size="pageSize"
+            :total="privateTotal"
+            layout="prev, pager, next"
+            @current-change="fetchPrivateVideos"
+          />
+        </div>
+      </template>
+    </div>
+
     <!-- 收藏 Tab -->
     <div v-if="activeTab === 'favorites'" class="video-section">
       <div v-if="collectGroups.length === 0" class="empty-state">
@@ -310,6 +358,10 @@ const videos = ref([])
 const totalVideos = ref(0)
 const pageNum = ref(1)
 const pageSize = ref(12)
+// 私密 Tab（仅作者）：独立分页，切到该页时才拉取
+const privateVideos = ref([])
+const privateTotal = ref(0)
+const privatePageNum = ref(1)
 const editing = ref(false)
 const avatarTab = ref('upload')
 const editForm = reactive({
@@ -318,15 +370,21 @@ const editForm = reactive({
 })
 
 const activeTab = ref('videos')
-const tabs = [
-  { key: 'videos', label: '投稿视频' },
-  { key: 'favorites', label: '收藏' },
-  { key: 'collections', label: '合集' },
-  { key: 'following', label: '关注' },
-  { key: 'followers', label: '粉丝' },
-]
 
 const isOwner = computed(() => userStore.userId === Number(route.params.id))
+
+// 「私密」标签页仅作者可见（ch29）：像合集一样给私密视频一个专属栏位
+const tabs = computed(() => {
+  const base = [
+    { key: 'videos', label: '投稿视频' },
+    { key: 'favorites', label: '收藏' },
+    { key: 'collections', label: '合集' },
+    { key: 'following', label: '关注' },
+    { key: 'followers', label: '粉丝' },
+  ]
+  if (isOwner.value) base.splice(1, 0, { key: 'private', label: '私密' })
+  return base
+})
 
 // 关注状态与计数
 const following = ref(false)
@@ -364,6 +422,20 @@ async function fetchVideos() {
   } catch (err) {
     videos.value = []
     totalVideos.value = 0
+  }
+}
+
+// ===== 私密 Tab（ch29：仅作者，visibility=PRIVATE 由后端过滤，非作者传参会被忽略） =====
+async function fetchPrivateVideos() {
+  try {
+    const res = await request.get(`/users/${route.params.id}/videos`, {
+      params: { pageNum: privatePageNum.value, pageSize: pageSize.value, visibility: 'PRIVATE' }
+    })
+    privateVideos.value = res.data.records || []
+    privateTotal.value = res.data.total || 0
+  } catch (err) {
+    privateVideos.value = []
+    privateTotal.value = 0
   }
 }
 
@@ -411,6 +483,7 @@ async function handleFlipVisibility(video) {
     await flipVisibility(video.id, toPublic ? 'PUBLIC' : 'PRIVATE')
     ElMessage.success(toPublic ? '视频已转公开' : '视频已设为私密')
     fetchVideos()
+    if (activeTab.value === 'private') fetchPrivateVideos()
   } catch (e) {
     // 错误消息已在 request.js 拦截器中显示
   }
@@ -654,6 +727,9 @@ watch(() => route.params.id, () => {
   activeTab.value = 'videos'
   activeGroup.value = null
   groupVideos.value = []
+  privateVideos.value = []
+  privateTotal.value = 0
+  privatePageNum.value = 1
   collections.value = []
   followingList.value = []
   followersList.value = []
@@ -669,6 +745,7 @@ watch(() => route.params.id, () => {
 watch(activeTab, (tab) => {
   if (tab === 'favorites') fetchCollectGroups()
   if (tab === 'collections') fetchCollections()
+  if (tab === 'private') fetchPrivateVideos()
   if (tab === 'following') fetchFollowingList()
   if (tab === 'followers') fetchFollowersList()
 })
@@ -795,6 +872,11 @@ watch(activeTab, (tab) => {
   top: 8px;
   right: 8px;
   z-index: 1;
+}
+.private-count {
+  margin: 0 0 12px;
+  color: var(--el-text-color-secondary, #909399);
+  font-size: 13px;
 }
 
 /* 收藏夹卡片 */

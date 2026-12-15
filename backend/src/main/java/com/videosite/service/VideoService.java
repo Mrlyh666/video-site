@@ -682,29 +682,43 @@ public class VideoService {
         return getVideosByUploaderId(uploaderId, null, pageNum, pageSize);
     }
 
+    public Page<VideoListResponse> getVideosByUploaderId(Long uploaderId, Long viewerId, int pageNum, int pageSize) {
+        return getVideosByUploaderId(uploaderId, viewerId, null, pageNum, pageSize);
+    }
+
     /**
      * 获取某上传者的视频列表。
      * <p>
      * 作者本人查看自己的主页时会额外的待审核/已驳回/已下架视频一并返回（带状态标签），
      * PRIVATE 视频也只在这里对作者本人可见（ch29：私密视频要出现在自己的主页私密区）；
      * 其他人只能看到审核通过、未下架且公开（visibility=PUBLIC）的视频。
+     * <p>
+     * ch29 补充：作者本人可传 {@code visibility=PRIVATE} 只看私密视频（主页「私密」标签页）；
+     * 非作者传该参数会被直接忽略——否则等于给陌生人开了按可见性探测的口子。
      *
      * @param uploaderId 上传者 ID
      * @param viewerId   当前登录用户 ID，未登录传 null
+     * @param visibility 可选过滤：仅作者本人传 PRIVATE 时生效，其余情况忽略
      * @param pageNum    页码（1-based）
      * @param pageSize   每页大小
      * @return Page<VideoListResponse>，包含上传者信息
      */
-    public Page<VideoListResponse> getVideosByUploaderId(Long uploaderId, Long viewerId, int pageNum, int pageSize) {
+    public Page<VideoListResponse> getVideosByUploaderId(Long uploaderId, Long viewerId, String visibility,
+                                                         int pageNum, int pageSize) {
         boolean owner = viewerId != null && viewerId.equals(uploaderId);
         Page<Video> page = new Page<>(pageNum, pageSize);
         LambdaQueryWrapper<Video> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(Video::getUploaderId, uploaderId)
                .eq(Video::getIsDeleted, 0);
         if (owner) {
-            // 作者看全部状态
+            if (Visibility.PRIVATE.equals(visibility)) {
+                // 作者的「私密」标签页：只看私密视频
+                wrapper.eq(Video::getVisibility, Visibility.PRIVATE);
+            }
+            // 作者看全部状态（未传 visibility 时）
             wrapper.orderByDesc(Video::getCreatedAt);
         } else {
+            // visibility 参数对非作者一律忽略：公开谓词已经只放行 PUBLIC
             applyPublicPredicate(wrapper).orderByDesc(Video::getCreatedAt);
         }
         videoMapper.selectPage(page, wrapper);

@@ -131,7 +131,7 @@
 |---|---|---|---|
 | GET | `/api/users/{id}` | 匿名 | 用户主页信息（isBanned 时附带 `banLeft` 剩余秒数） |
 | GET | `/api/users/search?keyword=` | 匿名 | 用户搜索（keyword 必填，>100 字符 400） |
-| GET | `/api/users/{id}/videos?pageNum&pageSize` | 匿名 | 某用户投稿；作者本人可见自己的待审核/已驳回（带状态字段） |
+| GET | `/api/users/{id}/videos?pageNum&pageSize&visibility=` | 匿名 | 某用户投稿；作者本人可见自己的待审核/已驳回（带状态字段）；作者传 `visibility=PRIVATE` 只返回私密视频（主页「私密」标签页），非作者传该参数被忽略（防探测） |
 | PUT | `/api/users/profile` | 登录 | 改昵称/简介 |
 | POST | `/api/users/avatar` | 登录 | 上传头像（multipart） |
 | DELETE | `/api/users/{id}` | 登录 | 删除账号（仅本人或管理员） |

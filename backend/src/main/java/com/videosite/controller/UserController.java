@@ -64,13 +64,14 @@ public class UserController {
     @GetMapping("/{id}/videos")
     public Result<Page<VideoListResponse>> getUserVideos(
             @PathVariable Long id,
+            @RequestParam(required = false) String visibility,
             @RequestParam(defaultValue = "1") int pageNum,
             @RequestParam(defaultValue = "20") int pageSize) {
         // 传当前登录者：作者看自己的主页时能一并看到待审核/已驳回/已下架的视频
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         Long viewerId = (authentication != null && authentication.getPrincipal() instanceof Long userId)
                 ? userId : null;
-        return Result.success(videoService.getVideosByUploaderId(id, viewerId, pageNum, pageSize));
+        return Result.success(videoService.getVideosByUploaderId(id, viewerId, visibility, pageNum, pageSize));
     }
 
     @PutMapping("/profile")

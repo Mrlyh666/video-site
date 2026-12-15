@@ -77,3 +77,11 @@ T7 前端（`frontend/src/`）：
 3. best-effort 的 try 边界必须罩住「是否启用」检查本身（pitfalls 8.11），否则配置一坏，最好的降级设计也救不了主链路。
 4. E2E 脚本从第一版就把清理放进 `finally`：这轮 approve 500 时清理照常执行，没泄漏数据（7.2 的教训制度化）。
 5. PS 5.1 三连坑：无 BOM UTF-8 源码（7.4）、apply_patch 会再剥 BOM、无 charset 响应体按 Latin-1 解码（7.5）——E2E 工具链的中文断言必须手动 UTF-8。
+
+## 8. 后续小改动：主页「私密」标签页（用户反馈）
+
+用户要求私密视频像合集一样有专属栏位，而不是混在投稿视频里只带徽章。
+
+- 后端：`GET /api/users/{id}/videos` 新增可选参数 `visibility`——**仅作者本人传 PRIVATE 时生效**（"私密"标签页数据源），非作者传参一律忽略（公开谓词本就只放行 PUBLIC，参数不生效即防探测）。`getVideosByUploaderId` 加 5 参重载，旧签名委托。
+- 前端：UserProfile tabs 改 computed，「私密」插在「投稿视频」后（仅 isOwner）；独立分页 privatePageNum/privateTotal；切 tab 懒加载；转公开/撤下后刷新当前列表。
+- 教训：列表页内嵌"过滤视图"不要直接 filter 当前页数据——分页会漏；要么后端加过滤参数，要么拉全量。

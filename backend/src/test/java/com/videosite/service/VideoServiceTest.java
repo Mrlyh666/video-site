@@ -1462,4 +1462,39 @@ class VideoServiceTest {
         assertFalse(wrapper.getParamNameValuePairs().containsValue(Visibility.PUBLIC),
                 "作者本人主页不得过滤 PRIVATE，实际参数：" + wrapper.getParamNameValuePairs());
     }
+
+    @Test
+    @DisplayName("getVideosByUploaderId 作者传 visibility=PRIVATE 只查私密视频（私密标签页）")
+    void test_getVideosByUploaderId_owner_privateTab_filtersPrivate() {
+        stubSelectPageEmpty();
+
+        videoService.getVideosByUploaderId(2L, 2L, "PRIVATE", 1, 20);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<LambdaQueryWrapper<Video>> captor = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(videoMapper).selectPage(any(Page.class), captor.capture());
+        LambdaQueryWrapper<Video> wrapper = captor.getValue();
+        wrapper.getTargetSql();
+        assertTrue(wrapper.getParamNameValuePairs().containsValue(Visibility.PRIVATE),
+                "私密标签页必须过滤 visibility=PRIVATE，实际参数：" + wrapper.getParamNameValuePairs());
+        assertFalse(wrapper.getParamNameValuePairs().containsValue(Visibility.PUBLIC),
+                "私密标签页不应混入 PUBLIC，实际参数：" + wrapper.getParamNameValuePairs());
+    }
+
+    @Test
+    @DisplayName("getVideosByUploaderId 非作者传 visibility=PRIVATE 被忽略（防探测）")
+    void test_getVideosByUploaderId_nonOwner_ignoresVisibilityParam() {
+        stubSelectPageEmpty();
+
+        videoService.getVideosByUploaderId(2L, 3L, "PRIVATE", 1, 20);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<LambdaQueryWrapper<Video>> captor = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(videoMapper).selectPage(any(Page.class), captor.capture());
+        LambdaQueryWrapper<Video> wrapper = captor.getValue();
+        wrapper.getTargetSql();
+        assertFalse(wrapper.getParamNameValuePairs().containsValue(Visibility.PRIVATE),
+                "非作者传 PRIVATE 不得生效，实际参数：" + wrapper.getParamNameValuePairs());
+        assertPublicFilter(wrapper);
+    }
 }
