@@ -141,6 +141,29 @@ class AiSettingsServiceTest {
                 "apiKey=空串同样保持旧值");
     }
 
+    // ===== 4b. 密文损坏容错 =====
+
+    @Test
+    @DisplayName("密文损坏（密钥不匹配）时 get/view 不抛异常，按未配置处理，可重新填写恢复")
+    void brokenCiphertext_tolerated_andRecoverable() {
+        // 模拟换过密钥后留下的旧密文：合法 Base64、长度足够，但 GCM 校验必失败
+        store.put(KEY_CHAT_API_KEY, row(KEY_CHAT_API_KEY,
+                java.util.Base64.getEncoder().encodeToString(new byte[32]), 1));
+
+        assertEquals("", service.get(KEY_CHAT_API_KEY), "损坏密文按未配置处理，不能抛异常");
+        AiSettingsView view = service.view();
+        assertEquals("", view.getChat().getApiKeyMasked(), "掩码应为空（等同未配置）");
+        assertFalse(view.getChat().isAvailable(), "key 为空必须不可用");
+
+        // 重新填写后以当前密钥加密，立即恢复可用
+        AiSettingsUpdateRequest repair = new AiSettingsUpdateRequest();
+        repair.setBaseUrl("http://chat.example.com/v1");
+        repair.setApiKey("sk-new");
+        updateChat(repair);
+        assertEquals("sk-new", service.get(KEY_CHAT_API_KEY));
+        assertTrue(service.available("chat"));
+    }
+
     // ===== 5. 客户端热重建 =====
 
     @Test

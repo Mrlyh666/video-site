@@ -7,6 +7,8 @@ import com.videosite.dto.AiSettingsUpdateRequest;
 import com.videosite.dto.AiSettingsView;
 import com.videosite.entity.AppConfig;
 import com.videosite.mapper.AppConfigMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -36,6 +38,8 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 @Service
 public class AiSettingsService {
+
+    private static final Logger log = LoggerFactory.getLogger(AiSettingsService.class);
 
     public static final String KEY_CHAT_ENABLED = "ai.chat.enabled";
     public static final String KEY_CHAT_BASE_URL = "ai.chat.base-url";
@@ -554,8 +558,15 @@ public class AiSettingsService {
     private String resolveRow(AppConfig row) {
         String stored = row.getConfigValue();
         if (row.getIsSecret() != null && row.getIsSecret() == 1) {
-            String plain = cipher.decrypt(stored);
-            return plain == null ? "" : plain;
+            try {
+                String plain = cipher.decrypt(stored);
+                return plain == null ? "" : plain;
+            } catch (IllegalStateException e) {
+                // 密文损坏 / 密钥不匹配（如密钥文件换过）：按未配置处理，页面仍可打开，
+                // 重新填写 key 保存即以当前密钥重新加密。绝不能让 GET 设置页 500。
+                log.warn("app_config[{}] 密文无法解密（密钥不匹配或已损坏），按未配置处理", row.getConfigKey());
+                return "";
+            }
         }
         return stored == null ? "" : stored;
     }
