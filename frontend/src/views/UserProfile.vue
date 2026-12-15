@@ -78,6 +78,29 @@
             :video="video"
           />
           <div v-if="isOwner" class="video-actions">
+            <el-tooltip
+              :disabled="!flipToPublicDisabledReason(video)"
+              :content="flipToPublicDisabledReason(video)"
+              placement="top"
+            >
+              <span>
+                <el-button
+                  v-if="video.visibility === 'PRIVATE'"
+                  size="small"
+                  type="primary"
+                  plain
+                  :disabled="!!flipToPublicDisabledReason(video)"
+                  @click.stop="handleFlipVisibility(video)"
+                >转公开</el-button>
+                <el-button
+                  v-else
+                  size="small"
+                  type="warning"
+                  plain
+                  @click.stop="handleFlipVisibility(video)"
+                >设私密</el-button>
+              </span>
+            </el-tooltip>
             <el-button
               size="small"
               type="danger"
@@ -275,7 +298,8 @@ import { useUserStore } from '../stores/user'
 import VideoCard from '../components/VideoCard.vue'
 import * as social from '../api/social'
 import * as collectionApi from '../api/collection'
-import { deleteVideo } from '../api/video'
+import { deleteVideo, flipVisibility } from '../api/video'
+import { flipToPublicDisabledReason } from '../utils/visibility'
 
 const route = useRoute()
 const router = useRouter()
@@ -361,6 +385,31 @@ async function handleDeleteVideo(video) {
     if (videos.value.length === 1 && pageNum.value > 1) {
       pageNum.value--
     }
+    fetchVideos()
+  } catch (e) {
+    // 错误消息已在 request.js 拦截器中显示
+  }
+}
+
+// ===== 可见性开关（ch29：仅作者本人主页显示） =====
+
+async function handleFlipVisibility(video) {
+  const toPublic = video.visibility === 'PRIVATE'
+  const actionText = toPublic ? '转公开' : '设私密'
+  try {
+    await ElMessageBox.confirm(
+      toPublic
+        ? `确定要将「${video.title}」转为公开吗？转公开后所有人都能看到它。`
+        : `确定要将「${video.title}」设为私密吗？设为私密后仅自己可见，且会自动移出所在合集。`,
+      actionText,
+      { type: 'warning', confirmButtonText: `确认${actionText}`, cancelButtonText: '取消' }
+    )
+  } catch {
+    return // 用户取消
+  }
+  try {
+    await flipVisibility(video.id, toPublic ? 'PUBLIC' : 'PRIVATE')
+    ElMessage.success(toPublic ? '视频已转公开' : '视频已设为私密')
     fetchVideos()
   } catch (e) {
     // 错误消息已在 request.js 拦截器中显示

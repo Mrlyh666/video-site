@@ -11,6 +11,11 @@ export function resubmitVideo(videoId) {
   return request.post(`/videos/${videoId}/resubmit`)
 }
 
+// ch29：切换可见性（仅作者本人）：visibility 传 'PUBLIC'（转公开）或 'PRIVATE'（设私密）
+export function flipVisibility(videoId, visibility) {
+  return request.post(`/videos/${videoId}/visibility`, { visibility })
+}
+
 // 作者预览自己的待审核/已驳回视频：拿一个 5 分钟有效的播放凭证（<video> 带不了 JWT）
 export function createPreviewTicket(videoId) {
   return request.post(`/videos/${videoId}/preview-ticket`)

@@ -40,6 +40,15 @@
             <el-option v-for="t in tagOptions" :key="t" :label="t" :value="t" />
           </el-select>
         </el-form-item>
+        <el-form-item label="可见性">
+          <div class="visibility-field">
+            <el-radio-group v-model="form.visibility" :disabled="uploading">
+              <el-radio value="PUBLIC">公开</el-radio>
+              <el-radio value="PRIVATE">私密</el-radio>
+            </el-radio-group>
+            <div class="visibility-tip">私密视频仅自己可见，审核通过后可在个人主页转公开</div>
+          </div>
+        </el-form-item>
         <el-form-item label="所属合集">
           <div class="collection-select-row">
             <el-select v-model="form.collectionId" placeholder="选择合集（所有文件共用，可选）" clearable :disabled="uploading" style="flex: 1;">
@@ -181,6 +190,7 @@ import * as uploadApi from '../api/upload'
 import * as collectionApi from '../api/collection'
 import * as videoApi from '../api/video'
 import { listTags } from '../api/tag'
+import { uploadSuccessMessage } from '../utils/visibility'
 
 const router = useRouter()
 const formRef = ref()
@@ -195,6 +205,8 @@ const MAX_FILE_CONCURRENT = 2        // 文件级并发数
 const form = reactive({
   description: '',
   collectionId: null,
+  // ch29：可见性（所有文件共用），PUBLIC 公开 / PRIVATE 仅自己可见
+  visibility: 'PUBLIC',
   // ch27：投稿时选的标签（所有文件共用），merge 阶段落库
   tags: []
 })
@@ -455,6 +467,8 @@ async function uploadOneFile(task) {
       title: task.title,
       description: form.description,
       collectionId: form.collectionId || undefined,
+      // ch29：可见性先在 init 落到 video_uploads，merge 时再传一次作为最终值
+      visibility: form.visibility,
       // 标签先在 init 落到 video_uploads，续传/刷新后仍能带上；merge 时再传一次作为最终值
       tags: form.tags.length ? form.tags : undefined
     })
@@ -476,7 +490,12 @@ async function uploadOneFile(task) {
 
     // 5. 合并（进度 98-100%）
     task.progress = 99
-    await uploadApi.mergeUpload({ uploadId, fileMd5: md5, tags: form.tags.length ? form.tags : undefined })
+    await uploadApi.mergeUpload({
+      uploadId,
+      fileMd5: md5,
+      visibility: form.visibility,
+      tags: form.tags.length ? form.tags : undefined
+    })
 
     task.progress = 100
     task.status = 'success'
@@ -520,7 +539,7 @@ async function handleUpload() {
 
   // 完成汇总
   if (errorCount.value === 0) {
-    ElMessage.success(`全部 ${successCount.value} 个视频已提交审核，通过后才会公开`)
+    ElMessage.success(uploadSuccessMessage(form.visibility, successCount.value))
   } else {
     ElMessage.warning(`成功 ${successCount.value} 个，失败 ${errorCount.value} 个`)
   }
@@ -589,6 +608,16 @@ async function loadTagOptions() {
 }
 .collection-select-row .el-button {
   flex-shrink: 0;
+}
+.visibility-field {
+  width: 100%;
+}
+.visibility-tip {
+  width: 100%;
+  font-size: 12px;
+  color: #909399;
+  margin-top: 4px;
+  line-height: 1.5;
 }
 
 /* 文件列表 */

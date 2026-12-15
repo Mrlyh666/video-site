@@ -95,6 +95,13 @@
           </el-tooltip>
         </template>
       </el-table-column>
+      <!-- ch29：作者自设的可见性（管理员只读展示，不提供切换入口） -->
+      <el-table-column label="可见性" width="80">
+        <template #default="{ row }">
+          <el-tag v-if="row.visibility === 'PRIVATE'" type="info" size="small">私密</el-tag>
+          <el-tag v-else type="success" size="small" effect="plain">公开</el-tag>
+        </template>
+      </el-table-column>
       <el-table-column prop="createdAt" label="上传时间" width="150">
         <template #default="{ row }">{{ formatDate(row.createdAt) }}</template>
       </el-table-column>
@@ -209,6 +216,7 @@
           <el-descriptions-item label="点赞数">{{ detail.likes }}</el-descriptions-item>
           <el-descriptions-item label="审核状态">{{ reviewLabel(detail.reviewStatus) }}</el-descriptions-item>
           <el-descriptions-item label="上下架">{{ detail.isHidden === 1 ? '已下架' : '正常' }}</el-descriptions-item>
+          <el-descriptions-item label="可见性">{{ detail.visibility === 'PRIVATE' ? '私密（仅作者可见）' : '公开' }}</el-descriptions-item>
           <el-descriptions-item label="视频ID">{{ detail.id }}</el-descriptions-item>
         </el-descriptions>
 

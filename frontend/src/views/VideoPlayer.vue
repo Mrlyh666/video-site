@@ -226,8 +226,29 @@
 
       <!-- 标题 + 统计 -->
       <div class="video-info">
-        <h1 class="video-title">{{ video.title || '加载中...' }}</h1>
+        <h1 class="video-title">
+          <span v-if="isOwnUploader && video.visibility === 'PRIVATE'" class="private-badge">🔒 私密</span>
+          {{ video.title || '加载中...' }}
+        </h1>
         <div class="video-stats">
+          <el-tooltip
+            v-if="isOwnUploader"
+            :disabled="!flipDisabledReason"
+            :content="flipDisabledReason"
+            placement="top"
+          >
+            <span>
+              <el-button
+                size="small"
+                :type="video.visibility === 'PRIVATE' ? 'primary' : 'warning'"
+                plain
+                :loading="flipping"
+                :disabled="!!flipDisabledReason"
+                class="visibility-toggle"
+                @click="handleFlipVisibility"
+              >{{ video.visibility === 'PRIVATE' ? '转公开' : '设私密' }}</el-button>
+            </span>
+          </el-tooltip>
           <span class="views">▶ {{ formatViews(video.views) }} 次观看</span>
           <span class="time">{{ formatTime(video.createdAt) }}</span>
         </div>
@@ -386,9 +407,10 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import request from '../api/request'
-import { createPreviewTicket } from '../api/video'
+import { createPreviewTicket, flipVisibility } from '../api/video'
+import { flipToPublicDisabledReason } from '../utils/visibility'
 import { useUserStore } from '../stores/user'
 import DanmakuLayer from '../components/DanmakuLayer.vue'
 import { useDanmakuSettings } from '../composables/useDanmakuSettings'
@@ -490,6 +512,14 @@ const ownerStatus = computed(() => {
       desc: '只有你能看到这条视频，管理员审核通过后才会公开。'
     }
   }
+  if (v.visibility === 'PRIVATE') {
+    return {
+      kind: 'private',
+      icon: '🔒',
+      title: '私密视频',
+      desc: '只有你能看到这条视频，可在标题下方将其转公开。'
+    }
+  }
   return null
 })
 
@@ -543,6 +573,45 @@ async function handleResubmit() {
   }
 }
 
+// ===== 可见性开关（ch29：仅作者本人显示） =====
+
+const flipping = ref(false)
+
+// 转公开前置条件与后端一致：审核通过且未下架（设私密始终允许）
+const flipDisabledReason = computed(() => {
+  const v = video.value
+  if (!v || !isOwnUploader.value || v.visibility !== 'PRIVATE') return ''
+  return flipToPublicDisabledReason(v)
+})
+
+async function handleFlipVisibility() {
+  const v = video.value
+  if (!v || flipping.value) return
+  const toPublic = v.visibility === 'PRIVATE'
+  const actionText = toPublic ? '转公开' : '设私密'
+  try {
+    await ElMessageBox.confirm(
+      toPublic
+        ? `确定要将「${v.title}」转为公开吗？转公开后所有人都能看到它。`
+        : `确定要将「${v.title}」设为私密吗？设为私密后仅自己可见，且会自动移出所在合集。`,
+      actionText,
+      { type: 'warning', confirmButtonText: `确认${actionText}`, cancelButtonText: '取消' }
+    )
+  } catch {
+    return // 用户取消
+  }
+  flipping.value = true
+  try {
+    await flipVisibility(v.id, toPublic ? 'PUBLIC' : 'PRIVATE')
+    v.visibility = toPublic ? 'PUBLIC' : 'PRIVATE'
+    ElMessage.success(toPublic ? '视频已转公开' : '视频已设为私密')
+    // 转私密后裸流地址立即失效，需要申请预览凭证才能继续播放
+    if (!toPublic) loadOwnerPreviewTicket()
+  } catch (e) { /* 拦截器已处理 */ } finally {
+    flipping.value = false
+  }
+}
+
 const videoUrl = computed(() => {
   // 作者预览未公开视频：地址带 5 分钟有效的 ticket（<video src> 带不了 JWT）
   if (ownerPreviewTicket.value) {
@@ -588,8 +657,9 @@ async function fetchVideoDetail() {
     const res = await request.get(`/videos/${route.params.id}`)
     if (res.code === 200) {
       video.value = res.data
-      // 作者本人看自己的未公开视频：申请预览凭证，播放地址随后带 ticket
-      if (res.data.uploaderId === userStore.userId && res.data.reviewStatus !== 'APPROVED') {
+      // 作者本人看自己的未公开视频（未过审或私密，ch29）：申请预览凭证，播放地址随后带 ticket
+      if (res.data.uploaderId === userStore.userId &&
+          (res.data.reviewStatus !== 'APPROVED' || res.data.visibility === 'PRIVATE')) {
         loadOwnerPreviewTicket()
       }
     } else {
@@ -1292,6 +1362,12 @@ watch(() => route.params.id, () => {
   color: #595959;
 }
 
+.osb-private {
+  background: #f0f5ff;
+  border: 1px solid #c6d9ff;
+  color: #1c4dbd;
+}
+
 .osb-icon {
   font-size: 16px;
   line-height: 1.4;
@@ -1720,12 +1796,29 @@ watch(() => route.params.id, () => {
   margin: 0 0 8px 0;
   line-height: 28px;
 }
+.private-badge {
+  display: inline-block;
+  vertical-align: 2px;
+  margin-right: 8px;
+  padding: 1px 10px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.8;
+  color: #1c4dbd;
+  background: #f0f5ff;
+  border: 1px solid #c6d9ff;
+}
 .video-stats {
   font-size: 14px;
   color: #606060;
   margin-bottom: 16px;
   display: flex;
   gap: 16px;
+  align-items: center;
+}
+.visibility-toggle {
+  margin-right: 4px;
 }
 
 /* 合集归属入口 */

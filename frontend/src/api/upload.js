@@ -3,6 +3,7 @@ import request from './request'
 // ===== 分片上传（第十一章） =====
 
 // 初始化上传任务：创建任务 + 秒传检查，返回 uploadId
+// ch29：data.visibility 可选（'PUBLIC'|'PRIVATE'），非法/缺省后端回落 PUBLIC
 export function initUpload(data) {
   return request.post('/upload/init', data)
 }
@@ -26,6 +27,7 @@ export function uploadChunk(uploadId, chunkIndex, chunk, onProgress) {
 }
 
 // 合并分片：触发后端合并、缩略图、落库
+// ch29：data.visibility 可选（'PUBLIC'|'PRIVATE'），请求值优先于 init 暂存值，非法/缺省回落 PUBLIC
 export function mergeUpload(data) {
   return request.post('/upload/merge', data)
 }

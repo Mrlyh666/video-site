@@ -10,8 +10,10 @@
       <img v-else :src="video.thumbnail" class="thumbnail" :alt="video.title" loading="lazy" @error="thumbFailed = true" />
       <!-- 时长标签 -->
       <span class="duration" v-if="video.duration">{{ formatDuration(video.duration) }}</span>
-      <!-- 审核/上下架状态：只在作者自己的列表里出现（公开列表不会有这些状态） -->
-      <span v-if="statusTag" class="status-tag" :class="`status-${statusTag.key}`">{{ statusTag.text }}</span>
+      <!-- 审核/上下架/私密状态：只在作者自己的列表里出现（公开列表不会有这些状态） -->
+      <div v-if="statusTags.length" class="status-tags">
+        <span v-for="t in statusTags" :key="t.key" class="status-tag" :class="`status-${t.key}`">{{ t.text }}</span>
+      </div>
     </div>
     <!-- 信息区域：YouTube 风格横向布局 -->
     <div class="card-info">
@@ -42,6 +44,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { highlight, snippet } from '../utils/highlight'
+import { cardStatusTags } from '../utils/visibility'
 
 const props = defineProps({
   video: {
@@ -61,15 +64,8 @@ const avatarFailed = ref(false)
 
 const displayTitle = computed(() => highlight(props.video.title, props.highlightKeyword))
 
-// 作者自己的列表里标注视频状态：待审核 / 已驳回 / 已下架
-const statusTag = computed(() => {
-  const v = props.video
-  if (!v) return null
-  if (v.isHidden === 1) return { key: 'hidden', text: '已下架' }
-  if (v.reviewStatus === 'PENDING') return { key: 'pending', text: '审核中' }
-  if (v.reviewStatus === 'REJECTED') return { key: 'rejected', text: '已驳回' }
-  return null
-})
+// 作者自己的列表里标注视频状态：待审核 / 已驳回 / 已下架，+ 私密（ch29，可与审核状态同时出现）
+const statusTags = computed(() => cardStatusTags(props.video))
 
 // 标题没命中、简介命中时，补一段带高亮的简介片段，让用户知道这条为什么被搜出来
 const titleMatched = computed(() => {
@@ -168,10 +164,14 @@ function formatTime(createdAt) {
 }
 
 /* 审核状态角标（作者自己的视频列表） */
-.status-tag {
+.status-tags {
   position: absolute;
   top: 8px;
   left: 8px;
+  display: flex;
+  gap: 6px;
+}
+.status-tag {
   padding: 1px 8px;
   border-radius: 4px;
   font-size: 12px;
@@ -185,6 +185,9 @@ function formatTime(createdAt) {
 .status-tag.status-rejected,
 .status-tag.status-hidden {
   background: rgba(200, 30, 30, 0.92);
+}
+.status-tag.status-private {
+  background: rgba(80, 80, 80, 0.92);
 }
 
 /* 信息区域 */
