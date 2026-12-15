@@ -710,6 +710,28 @@ class AdminServiceTest {
     }
 
     @Test
+    @DisplayName("approveVideo: isEnabled 本身抛异常（如 AI 配置密文损坏）时审核照常通过")
+    void test_approveVideo_brokenAiConfigDoesNotBreakApproval() {
+        Video video = new Video();
+        video.setId(10L);
+        video.setTitle("Test Video");
+        video.setUploaderId(3L);
+        video.setIsDeleted(0);
+        video.setReviewStatus("PENDING");
+
+        when(videoMapper.selectById(10L)).thenReturn(video);
+        when(videoMapper.update(isNull(), any(LambdaUpdateWrapper.class))).thenReturn(1);
+        when(videoEmbeddingService.isEnabled())
+                .thenThrow(new IllegalStateException("配置密文损坏或密钥不匹配"));
+        injectEmbeddingService();
+
+        adminService.approveVideo(10L, 1L);
+
+        verify(notificationService).createAndPush(eq(3L), isNull(), eq("video_approved"), eq(10L), anyString());
+        verify(videoEmbeddingService, never()).indexVideo(any(Video.class));
+    }
+
+    @Test
     @DisplayName("rejectVideo: 驳回后删除该视频向量")
     void test_rejectVideo_dropsEmbedding() {
         Video video = new Video();

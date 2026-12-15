@@ -553,11 +553,14 @@ public class AdminService {
      * 审核通过后刷新向量（第二十四章）：尽力而为——AI 未配置或调用失败只记日志，不影响审核结果。
      */
     private void refreshEmbedding(Video video) {
-        if (videoEmbeddingService == null || !videoEmbeddingService.isEnabled()) {
+        if (videoEmbeddingService == null) {
             return;
         }
         try {
-            videoEmbeddingService.indexVideo(video);
+            // isEnabled 也可能抛异常（如 AI 配置密文损坏），必须一并纳入 best-effort
+            if (videoEmbeddingService.isEnabled()) {
+                videoEmbeddingService.indexVideo(video);
+            }
         } catch (Exception e) {
             log.warn("审核通过后刷新视频向量失败 videoId={}: {}", video.getId(), e.getMessage());
         }

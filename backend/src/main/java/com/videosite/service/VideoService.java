@@ -677,6 +677,8 @@ public class VideoService {
             // 审核/下架状态：作者主页需要据此显示"审核中/已驳回/已下架"标签，其他人的列表永远是 APPROVED
             resp.setReviewStatus(video.getReviewStatus());
             resp.setIsHidden(video.getIsHidden());
+            // ch29：可见性（卡片私密徽标、作者主页"转公开"按钮都依赖列表返回该字段）
+            resp.setVisibility(video.getVisibility());
             List<String> tags = tagMap.get(video.getId());
             resp.setTags(tags == null || tags.isEmpty() ? null : tags);
             records.add(resp);
