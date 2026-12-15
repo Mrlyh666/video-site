@@ -19,10 +19,11 @@
 | GET | `/api/videos` | 匿名 | 视频列表分页 `pageNum/pageSize`；可选 `tag=<标签名>` 按标签筛选（ch27，参数化子查询 `id IN (SELECT video_id FROM video_tags WHERE name = ?)`）；返回项含 `tags[]` |
 | GET | `/api/videos/search` | 匿名 | 关键词搜索 `keyword`（必填，>100 字符返回 400）/ `sortBy=relevance\|latest\|views`（白名单，非法值 400）/ 分页；LIKE 已转义；关键词高亮由前端做 |
 | GET | `/api/videos/recommendations` | 匿名 | 推荐列表（Caffeine 缓存，按热度/时间混合） |
-| GET | `/api/videos/{id}` | 匿名 | 详情；作者本人可看到自己未通过审核的（带 `reviewStatus/reviewReason/isHidden/hideReason`）；非作者看不到未审核/已隐藏 |
-| GET | `/api/videos/{id}/stream` | 匿名 | 视频流（支持 Range 206）；未审核/已下架视频仅凭 `?ticket=` 放行（作者/管理员预览用） |
+| GET | `/api/videos/{id}` | 匿名 | 详情；作者本人可看到自己未通过审核的（带 `reviewStatus/reviewReason/isHidden/hideReason`）；非作者看不到未审核/已隐藏；ch29 起响应带 `visibility`，非作者访问 PRIVATE 视频同样返回「视频不存在」 |
+| GET | `/api/videos/{id}/stream` | 匿名 | 视频流（支持 Range 206）；未审核/已下架视频仅凭 `?ticket=` 放行（作者/管理员预览用）；PRIVATE 视频不走裸流入口，预览一律凭 ticket（ch29） |
 | POST | `/api/videos/{id}/preview-ticket` | 登录 | 作者为自己的未审核/已下架视频申请预览 ticket（5 分钟，一次性） |
 | POST | `/api/videos/{id}/resubmit` | 登录 | 作者对已驳回视频重新提交审核 → PENDING |
+| POST | `/api/videos/{id}/visibility` | 登录（**仅视频作者**） | 切换可见性 PUBLIC ↔ PRIVATE（ch29）。body `{"visibility":"PUBLIC"\|"PRIVATE"}`。转公开要求 `review_status=APPROVED` 且未下架，否则报「审核通过后才能公开」/「已下架视频不能公开」；转私密会自动移出所在合集；两个方向都清推荐缓存。非作者与不存在的视频同回「视频不存在」（防探测） |
 | POST | `/api/videos/ai-suggest` | 登录 | 上传页 AI 建议：body `{title(必填≤100), description(≤2000)}` → `{suggestedTags[], suggestedDescription, available}`；AI 未配置/超时/限流时 `available=false` 走降级，不阻断上传；只建议不落库（ch25） |
 | DELETE | `/api/videos/{id}` | 登录 | 作者删除自己的视频（软删 `is_deleted=1`） |
 | GET | `/api/videos/tags/{videoId}` | 匿名 | 某视频的标签名列表 `["前端","算法"]`（ch27） |
@@ -38,10 +39,10 @@
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| POST | `/api/upload/init` | 初始化上传（fileMD5+fileName+fileSize+title+description，可选 collectionId）；命中秒传直接返回 videoId |
+| POST | `/api/upload/init` | 初始化上传（fileMD5+fileName+fileSize+title+description，可选 collectionId、可选 `visibility`（ch29，非法/缺省回落 PUBLIC））；命中秒传直接返回 videoId |
 | GET | `/api/upload/verify?uploadId=` | 返回已传分片/缺失分片 |
 | POST | `/api/upload/chunk` | 上传单个分片（multipart：uploadId/chunkIndex/chunk） |
-| POST | `/api/upload/merge` | 合并分片，创建视频（PENDING），异步生成缩略图/时长 |
+| POST | `/api/upload/merge` | 合并分片，创建视频（PENDING），异步生成缩略图/时长；可选 `visibility`（ch29，取上传任务里的值，非法/缺省回落 PUBLIC） |
 
 ## 评论 `CommentController` `/api/comments`
 

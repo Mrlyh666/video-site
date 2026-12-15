@@ -45,7 +45,7 @@ frontend/src/
 
 deploy/            docker-compose.yml · docker-deploy.sh · nginx.conf / nginx-docker.conf · 备份脚本
 scripts/           verify.ps1（前后端一键验收）· new-chapter-worktree.sh
-dev-notes/         按章节的开发记录（ch01–ch28），历史决策与踩坑的原始出处
+dev-notes/         按章节的开发记录（ch01–ch29），历史决策与踩坑的原始出处
 ```
 
 ## 3. 分层与依赖方向
@@ -103,7 +103,7 @@ Controller (HTTP/JSON) ──→ Service (业务 + 事务) ──→ Mapper (MyB
 | `is_hidden=1` 已下架 | 管理员下架 / 作者被封禁 | 作者 + 管理员 | 作者凭 ticket；普通用户 404 |
 
 - 上传 → `PENDING`（`VideoService.finalizeVideo`）；通过 `PUT /api/admin/videos/{id}/approve`；驳回 `PUT /api/admin/videos/{id}/reject`（body 带 `reason`）；作者 `POST /api/videos/{id}/resubmit` → 回到 `PENDING`。
-- 公开列表/搜索/推荐只取 `review_status=APPROVED AND is_hidden=0 AND is_deleted=0`；详情接口对非作者按同样规则过滤。
+- 公开列表/搜索/推荐只取 `review_status=APPROVED AND is_hidden=0 AND is_deleted=0`；详情接口对非作者按同样规则过滤。ch29 起完整公开谓词再叠加 `visibility='PUBLIC'`（私密视频只对作者可见，与审核/下架同一路径拦截，见 §4.8）。
 - 审核动作记录 `reviewer_id`/`reviewed_at`/`review_reason`，并给作者发 `video_approved`/`video_rejected`/`video_hidden` 通知。
 - **预览播放**：管理员/作者调 `POST /api/admin/videos/{id}/preview-ticket` 或 `POST /api/videos/{id}/preview-ticket` 拿一次性 ticket（Caffeine 5 分钟），`GET /api/videos/{id}/stream?ticket=...` 才放行未审核视频。
 - **AI 审核提示（ch26，旁挂）**：视频进入 `PENDING` 时会异步写一列 `videos.review_hint`（JSON 文本），管理端展示"风险等级/理由/疑似命中规则/建议动作"。它**不参与状态流转**，也不出现在公开接口里；链路见 §4.6。
@@ -139,10 +139,19 @@ Controller (HTTP/JSON) ──→ Service (业务 + 事务) ──→ Mapper (MyB
 
 测试连接（`POST /api/admin/ai-settings/test`）用表单值构建**临时**客户端发一次最小请求（固定 10s 超时、chat maxTokens=8），不落库、不打印 key。§4.6 的 `ai.connect-timeout-seconds` / `ai.read-timeout-seconds` 现由全局分组在线管理，env/yml 值只作补种默认。
 
+### 4.8 私密视频（ch29）
+
+**可见性是与审核状态正交的第二根轴**：`videos.visibility`（`PUBLIC`/`PRIVATE`，DB 默认 PUBLIC）。上传 init/merge 可带 `visibility`（非法/缺省回落 PUBLIC，存 `video_uploads.visibility` 于 merge 时写入）。
+
+- **完整公开谓词** = `is_deleted=0 AND is_hidden=0 AND review_status 公开 AND visibility='PUBLIC'`。详情（`VideoService.getVideoDetail`）、作者主页他人视角、公开列表、搜索、推荐、标签云、合集、点赞/收藏校验、裸流入口全部叠加该谓词——PRIVATE 只对作者本人可见，且点赞/收藏对作者本人也拒绝。
+- **切换**：`POST /api/videos/{id}/visibility`（`VideoService.flipVisibility`，仅作者）。非作者与不存在的视频同回「视频不存在」（防探测，与详情同契约）；参数非法回「visibility 非法」。**PUBLIC → PRIVATE** 删除 `video_collections` 全部关联（防从合集页泄露）后落库；**PRIVATE → PUBLIC** 要求 `review_status=APPROVED` 且未下架（否则「审核通过后才能公开」/「已下架视频不能公开」），不动合集关联。两个方向都清 `recommendations` 缓存（变隐蔽立刻从推荐消失，转公开立刻回推荐池）。
+- **通知文案**：审核通过时按可见性区分（`AdminService.approveNotificationContent`）——公开视频「审核通过，已公开」，私密视频「已设为私密，可在我的主页管理」。
+- **前端**：`Upload.vue` 可见性单选（默认公开）；`UserProfile.vue` 私密徽标 + 转公开/设私密（仅自己主页可见）；`VideoPlayer.vue` 私密徽标 + 切换按钮（作者预览票据条件扩为 owner && (未过审 || PRIVATE)）；`VideoCard.vue`/`AdminVideos.vue` 私密徽标。徽标/置灰逻辑集中在 `utils/visibility.js`（`cardStatusTags` / `flipToPublicDisabledReason` / `uploadSuccessMessage`）。
+
 ## 5. 启动与数据库迁移
 
 - 无 Flyway。**DDL 变更必须同时改 `schema.sql`（新库）和 `VideoSchemaMigration.run()`（已有库，启动时幂等执行）**。
-- `VideoSchemaMigration`（`config/VideoSchemaMigration.java:32`）当前 run() 里有 **12 个加列/回填步骤 + 10 个索引创建**：videos 的 is_deleted / is_hidden / hide_reason / hidden_by / review_status / review_reason / reviewer_id / reviewed_at、comments/danmaku 的 hidden_by_ban、users 的 is_banned、video_uploads 的 collection_id（其中 review_status 含存量回填 APPROVED 与默认值修改）；索引含 danmaku、video_uploads、notifications 以及 videos 的 4 个排序索引 + idx_videos_review。
+- `VideoSchemaMigration`（`config/VideoSchemaMigration.java:32`）当前 run() 里有 **12 个加列/回填步骤 + 10 个索引创建**：videos 的 is_deleted / is_hidden / hide_reason / hidden_by / review_status / review_reason / reviewer_id / reviewed_at、comments/danmaku 的 hidden_by_ban、users 的 is_banned、video_uploads 的 collection_id（其中 review_status 含存量回填 APPROVED 与默认值修改）；索引含 danmaku、video_uploads、notifications 以及 videos 的 4 个排序索引 + idx_videos_review。ch29 追加 videos / video_uploads 的 `visibility` 列（`addVisibilityColumnIfNotExists`，存量回填 PUBLIC，见 `backfillVisibility`）。
 - ch24 起还有「建表」步骤：`video_embeddings`（AI 向量检索）、`audit_rules`（ch26 审核规则库，建表后灌 12 条种子规则，幂等）、`app_config`（ch28 AI 设置键值表）；ch26 另给 videos 加了旁挂列 `review_hint`。加列/建表都抽成了通用 `addColumnIfNotExists(table,column,ddl)` / `createTableIfNotExists(table,ddl)`——先查 `information_schema` 再决定是否执行 DDL。ch28 的启动补种不在迁移里，由独立的 `AiSettingsInitializer` 做（只插 `app_config` 缺失键，幂等）。
 - 顺序：加列（ADD COLUMN）→ 存量回填（如 review_status 回填 APPROVED）→ 改默认值 → 加索引；每步独立 try/catch，失败只 warn 不阻断启动。
 - 新库首次部署时手工 `mysql < schema.sql`；已有库靠启动迁移，**不要**在部署脚本里重复导 schema（会覆盖数据）。
@@ -153,7 +162,7 @@ Controller (HTTP/JSON) ──→ Service (业务 + 事务) ──→ Mapper (MyB
 - 状态：`stores/user.js`（token/用户信息/登录登出）、`stores/admin.js`、`stores/ws.js`（连接、消息分发、未读数）。
 - 请求：`api/request.js` 统一 baseURL `/api`、注入 token、401 清理登录态并跳登录、错误统一 `ElMessage.error`（带 `silent: true` 的请求不弹，如 AI 重跑）。
 - 组件：`AppLayout`（顶栏+侧边栏+`<router-view>`）、`AdminLayout`、`VideoCard`、`DanmakuLayer`（弹幕渲染）。
-- 工具：`utils/reviewHint.js`（ch26，把 `review_hint` JSON 翻成 tag/文案，含「分析中／不可用」推断）。
+- 工具：`utils/reviewHint.js`（ch26，把 `review_hint` JSON 翻成 tag/文案，含「分析中／不可用」推断）；`utils/visibility.js`（ch29，卡片状态徽标 `cardStatusTags`、转公开置灰原因 `flipToPublicDisabledReason`、上传成功提示 `uploadSuccessMessage`）。
 - 视频播放器 `views/VideoPlayer.vue` 是最大单文件（弹幕层、播放控制、音量/弹幕设置、作者预览态）。
 
 ## 7. 部署形态

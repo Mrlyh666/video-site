@@ -184,6 +184,16 @@
 - **原因**：PowerShell 的 `Set-Content -Encoding utf8` 默认带 BOM，Java 源码不允许 BOM。
 - **对策**：用 `[IO.File]::WriteAllText(path, text, New-Object Text.UTF8Encoding($false))` 重写文件，或读-改-写全程用 UTF-8 无 BOM。
 
+### 7.4 AI 写文件工具产出无 BOM 的 UTF-8，PS 5.1 按 GBK 解析直接语法错误（ch29）
+- **现象**：`write`/`apply_patch` 写出的 .ps1（含中文注释/字符串）一跑就报 `Unexpected token`，错误行全是 `娉ㄥ唽` 式乱码；`-File` 根本进不了 Main。
+- **原因**：这两个工具写的是**无 BOM** 的 UTF-8；Windows PowerShell 5.1 对无 BOM 文件按 ANSI/GBK 解析，中文字节流被拆坏后连引号/括号都错位。
+- **对策**：跑之前补一次 BOM：`[IO.File]::WriteAllText($p, [IO.File]::ReadAllText($p, [Text.Encoding]::UTF8), (New-Object Text.UTF8Encoding $true))`。注意 `apply_patch` 再改一次会把 BOM 再次剥掉——**每次 patch 后都要重补**，或干脆让脚本内容纯 ASCII（另存中文到数据文件）。
+
+### 7.5 `Invoke-RestMethod` 把无 charset 的 JSON 响应按 ISO-8859-1 解码
+- **现象**：接口返回的中文 message 在 PS 5.1 里变成 `è§é¢ä¸å­˜åœ¨`，`-match '视频不存在'` 永远不成立，E2E 断言全挂。
+- **原因**：Spring 返回 `application/json` 不带 `;charset=UTF-8` 时，PS 5.1 的 Invoke-RestMethod 按响应默认 Latin-1 解码字符串体。
+- **对策**：用 `HttpWebRequest` 手动收流再 `[Text.Encoding]::UTF8.GetString(...)`（见 `scripts/e2e-ch29.ps1` 的 `Invoke-Api`）；或升级 pwsh 7。curl 侧同理见 4.6。
+
 ## 八、AI 能力（ch24 搜索 / ch25 建议 / ch26 审核）
 
 ### 8.1 慢模型绝不能挂在上传/审核主链路上
@@ -234,6 +244,11 @@
 - **现象**：管理页「清除密钥」后 AI 立即不可用，重启后端也没恢复——明明 `.env` 里还有 `AI_CHAT_API_KEY`。
 - **原因**：ch28 生效语义是「DB 行存在即生效（含空串）」；清除 = 写空串行，启动补种只插缺失键、不改已有行，所以空串是粘滞的，env 里的旧 key 不会兜底。
 - **对策**：这是设计语义（页面即配置源），不是 bug；真要回到 env 默认得删库行（`DELETE FROM app_config WHERE config_key='ai.chat.api-key'`）再重启。排查 AI 降级时先看 `app_config` 对应键是不是空串，别急着改 env。
+
+### 8.11 「检查是否启用」本身也会抛异常——best-effort 必须整体包进 try（ch29 验收发现）
+- **现象**：管理员审批接口 500，栈顶 `SecretCipher.decrypt`（`AEADBadTagException: Tag mismatch`，共享库里的 AI 密文本机密钥解不开），而 `refreshEmbedding` 的 javadoc 明说「AI 失败不影响审核结果」。
+- **原因**：`AdminService.refreshEmbedding` 把 `videoEmbeddingService.isEnabled()` 放在了 try **外**——而 `isEnabled()` 内部走 `AiSettingsService.resolveRow` 解密密文，密文损坏时直接抛 `IllegalStateException`。批量审批 `approveVideos` 走同一方法，整批全挂。
+- **对策**：null 检查可以留在外面，**一切可能碰配置/IO 的调用（含 isEnabled）都进 try**；为「密文损坏」场景加单测 `AdminServiceTest.test_approveVideo_brokenAiConfigDoesNotBreakApproval`（mock isEnabled 抛 IllegalStateException，断言审核照常完成）。凡是注释了 best-effort 的方法，逐行检查 try 的边界是否真的罩住全部远程依赖。
 
 ## 九、工具与环境
 

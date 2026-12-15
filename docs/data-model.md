@@ -59,6 +59,7 @@ admins（独立表，无外键）
 | review_reason | 驳回原因 |
 | reviewer_id / reviewed_at | 审核人、审核时间（审核痕迹） |
 | review_hint | **ch26 旁挂列**：AI 审核提示 JSON（TEXT，可空）。`riskLevel/suggestion/reasons/ruleRefs/contentHash/rulesVersion/model/at/elapsedMs/degraded/degradedReason`；`degraded=true` 时 `riskLevel=null`。**不参与审核状态流转**，只在管理端透出（公开接口不返回） |
+| visibility | **ch29 可见性**：`PUBLIC` 公开 / `PRIVATE` 仅作者可见。`VARCHAR(16) NOT NULL DEFAULT 'PUBLIC'`；完整公开谓词 = 审核公开 AND 未下架 AND `visibility='PUBLIC'`。作者 `POST /api/videos/{id}/visibility` 切换；转私密时自动删除 `video_collections` 关联 |
 
 索引：`created_at`、`views`、`likes`、`duration`（首页四种排序）、`review_status`（待审核队列）。
 
@@ -100,6 +101,7 @@ admins（独立表，无外键）
 | chunk_size / total_chunks | 分片参数（1–50MB / 总分片数） |
 | title / description / collection_id | 视频元数据 |
 | tags | init 时选的标签（JSON 数组字符串，TEXT 可空），merge 时一并写入 `video_tags`（ch27） |
+| visibility | **ch29 可见性**：init 时选择（可空，非法/缺省由 Java 兜底为 PUBLIC），merge 时写入 videos.visibility。`VARCHAR(16) NOT NULL` 无 DB 默认值 |
 | status | `UPLOADING` / `MERGED` |
 | video_id | 合并成功后指向 videos.id |
 
@@ -152,8 +154,8 @@ admins（独立表，无外键）
 
 | 需求 | 条件 |
 |---|---|
-| 公开可见的视频 | `is_deleted=0 AND is_hidden=0 AND (review_status='APPROVED' OR review_status IS NULL)` |
-| 作者可见自己的 | 上述 + 本人为 uploader（待审核/已驳回/已下架也能看到） |
+| 公开可见的视频 | `is_deleted=0 AND is_hidden=0 AND (review_status='APPROVED' OR review_status IS NULL) AND visibility='PUBLIC'`（ch29 起加 visibility） |
+| 作者可见自己的 | 上述 + 本人为 uploader（待审核/已驳回/已下架/PRIVATE 也能看到，ch29） |
 | 待审核队列 | `review_status='PENDING'` |
 | 公开评论/弹幕 | `hidden_by_ban=0`（且在公开视频下） |
 | 可播放 | 公开视频直接放；否则需要 preview-ticket（作者/管理员） |
@@ -164,6 +166,6 @@ admins（独立表，无外键）
 
 review_status / review_reason / reviewer_id / reviewed_at / is_deleted / is_hidden / hide_reason / hidden_by（videos）、hidden_by_ban（comments/danmaku）、is_banned（users）、collection_id（video_uploads）、以及首页排序 4 个索引 + `idx_videos_review`。
 
-后续章节追加：`video_embeddings` 建表（ch24）、`videos.review_hint` 加列 + `audit_rules` 建表 + 12 条种子规则（ch26，按 title 判重幂等）、`video_tags` 建表 + `video_uploads.tags` 加列（ch27，`createVideoTagTableIfNotExists` / `addVideoUploadTagsColumnIfNotExists`）、`app_config` 建表（ch28，`createTableIfNotExists`）+ `AiSettingsInitializer` 启动补种 18 个键（只插缺失键，幂等）。
+后续章节追加：`video_embeddings` 建表（ch24）、`videos.review_hint` 加列 + `audit_rules` 建表 + 12 条种子规则（ch26，按 title 判重幂等）、`video_tags` 建表 + `video_uploads.tags` 加列（ch27，`createVideoTagTableIfNotExists` / `addVideoUploadTagsColumnIfNotExists`）、`app_config` 建表（ch28，`createTableIfNotExists`）+ `AiSettingsInitializer` 启动补种 18 个键（只插缺失键，幂等）、`videos.visibility` + `video_uploads.visibility` 加列与存量回填 PUBLIC（ch29，`addVisibilityColumnIfNotExists` / `backfillVisibility`）。
 
-> 验证迁移是否生效：看启动日志「数据库迁移完成/跳过：…」；查列：`SHOW COLUMNS FROM videos LIKE 'review%';`；ch26 另查 `SHOW COLUMNS FROM videos LIKE 'review_hint';`、`SELECT COUNT(*) FROM audit_rules;`（应为 12）；ch27 另查 `SHOW TABLES LIKE 'video_tags';`、`SHOW INDEX FROM video_tags;`、`SHOW COLUMNS FROM video_uploads LIKE 'tags';`；ch28 另查 `SELECT COUNT(*) FROM app_config;`（补种后应为 18）。
+> 验证迁移是否生效：看启动日志「数据库迁移完成/跳过：…」；查列：`SHOW COLUMNS FROM videos LIKE 'review%';`；ch26 另查 `SHOW COLUMNS FROM videos LIKE 'review_hint';`、`SELECT COUNT(*) FROM audit_rules;`（应为 12）；ch27 另查 `SHOW TABLES LIKE 'video_tags';`、`SHOW INDEX FROM video_tags;`、`SHOW COLUMNS FROM video_uploads LIKE 'tags';`；ch28 另查 `SELECT COUNT(*) FROM app_config;`（补种后应为 18）；ch29 另查 `SHOW COLUMNS FROM videos LIKE 'visibility';`、`SHOW COLUMNS FROM video_uploads LIKE 'visibility';`。
