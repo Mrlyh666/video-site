@@ -46,6 +46,9 @@ public class VideoUpload {
     /** 上传时选择的视频标签（逗号分隔字符串，保存时已由服务端校验去重与上限） */
     private String tags;
 
+    /** 可见性：PUBLIC 公开 / PRIVATE 仅作者可见（ch29 私密视频，合并成视频时写入 videos） */
+    private String visibility;
+
     /** UPLOADING 上传中 / MERGED 已合并 */
     private String status;
 

@@ -287,6 +287,32 @@ PREPARE video_upload_tags_stmt FROM @video_upload_tags_ddl;
 EXECUTE video_upload_tags_stmt;
 DEALLOCATE PREPARE video_upload_tags_stmt;
 
+-- 迁移：ch29 私密视频 —— videos / video_uploads 追加 visibility 列（幂等；与 VideoSchemaMigration 的 addColumnIfNotExists 互为兜底）
+-- videos 带 DB 默认值 PUBLIC；video_uploads 无 DB 默认值（由 Java 写入时兜底），存量行由迁移回填为 PUBLIC
+SET @videos_visibility_exists = (
+    SELECT COUNT(*) FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'videos'
+      AND COLUMN_NAME = 'visibility'
+);
+SET @videos_visibility_ddl = IF(@videos_visibility_exists = 0,
+    'ALTER TABLE videos ADD COLUMN visibility VARCHAR(16) NOT NULL DEFAULT ''PUBLIC'' COMMENT ''可见性 PUBLIC公开 PRIVATE仅作者可见''',
+    'SELECT 1');
+PREPARE videos_visibility_stmt FROM @videos_visibility_ddl;
+EXECUTE videos_visibility_stmt;
+DEALLOCATE PREPARE videos_visibility_stmt;
+
+SET @video_upload_visibility_exists = (
+    SELECT COUNT(*) FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'video_uploads'
+      AND COLUMN_NAME = 'visibility'
+);
+SET @video_upload_visibility_ddl = IF(@video_upload_visibility_exists = 0,
+    'ALTER TABLE video_uploads ADD COLUMN visibility VARCHAR(16) NOT NULL COMMENT ''可见性 PUBLIC公开 PRIVATE仅作者可见（合并成视频时写入 videos）''',
+    'SELECT 1');
+PREPARE video_upload_visibility_stmt FROM @video_upload_visibility_ddl;
+EXECUTE video_upload_visibility_stmt;
+DEALLOCATE PREPARE video_upload_visibility_stmt;
+
 -- ===== ch28：AI 设置（app_config 键值配置表） =====
 -- 管理端 AI 设置页的持久化配置；is_secret=1 表示 config_value 为 AES-GCM 密文（见 SecretCipher）
 CREATE TABLE IF NOT EXISTS app_config (

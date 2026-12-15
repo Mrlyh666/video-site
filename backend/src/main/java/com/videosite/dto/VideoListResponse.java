@@ -22,4 +22,6 @@ public class VideoListResponse {
     private Integer isHidden;
     // ch27：视频标签（按展示顺序），无标签时为 null，前端据此决定是否渲染标签区
     private java.util.List<String> tags;
+    // ch29：可见性 PUBLIC 公开 / PRIVATE 仅作者可见
+    private String visibility;
 }

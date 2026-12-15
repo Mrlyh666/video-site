@@ -54,6 +54,8 @@ public class Video {
 
     private String reviewHint; // AI 审核提示（JSON，旁挂字段，不参与审核状态流转）
 
+    private String visibility; // 可见性：PUBLIC 公开 / PRIVATE 仅作者可见（ch29 私密视频）
+
     @TableField(exist = false)
     private String reviewerName; // 审核人用户名（仅管理端列表回显，不落库）
 

@@ -26,4 +26,6 @@ public class VideoDetailResponse {
     private String reviewReason;
     private Integer isHidden;
     private String hideReason;
+    // ch29：可见性 PUBLIC 公开 / PRIVATE 仅作者可见
+    private String visibility;
 }

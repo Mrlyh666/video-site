@@ -106,6 +106,8 @@ public class VideoSchemaMigration implements CommandLineRunner {
         addVideoUploadTagsColumnIfNotExists();
         // ch28：AI 设置键值配置表（schema.sql 与存量库兜底迁移）
         createTableIfNotExists("app_config", APP_CONFIG_DDL);
+        // ch29：私密视频 —— videos / video_uploads 增加 visibility 列（存量数据回填为 PUBLIC）
+        addVisibilityColumnIfNotExists();
     }
 
     /**
@@ -406,6 +408,47 @@ public class VideoSchemaMigration implements CommandLineRunner {
             log.info("数据库迁移完成：video_uploads.tags 列添加成功");
         } catch (Exception e) {
             log.info("数据库迁移跳过：video_uploads.tags 列已存在");
+        }
+    }
+
+    /**
+     * ch29：私密视频 —— videos / video_uploads 增加 visibility 列（不存在则添加）。
+     * <p>
+     * videos 列带 DB 默认值 PUBLIC；video_uploads 列无 DB 默认值，由 Java 写入时兜底。
+     * 存量数据回填见 {@link #backfillVisibility()}。
+     */
+    private void addVisibilityColumnIfNotExists() {
+        addColumnIfNotExists("videos", "visibility",
+                "VARCHAR(16) NOT NULL DEFAULT 'PUBLIC' COMMENT '可见性 PUBLIC公开 PRIVATE仅作者可见'");
+        addColumnIfNotExists("video_uploads", "visibility",
+                "VARCHAR(16) NOT NULL COMMENT '可见性 PUBLIC公开 PRIVATE仅作者可见（合并成视频时写入 videos）'");
+        backfillVisibility();
+    }
+
+    /**
+     * 存量数据可见性回填为 PUBLIC（上线前的视频和上传任务都是公开的），带 WHERE 条件，重复执行无副作用。
+     * video_uploads 列无 DB 默认值，存量行会被 MySQL 以空串填充，一并归一为 PUBLIC。
+     */
+    private void backfillVisibility() {
+        try {
+            int updated = jdbcTemplate.update(
+                "UPDATE videos SET visibility = 'PUBLIC' WHERE visibility IS NULL"
+            );
+            if (updated > 0) {
+                log.info("数据库迁移完成：{} 个存量视频可见性回填为公开", updated);
+            }
+        } catch (Exception e) {
+            log.warn("数据库迁移跳过：存量视频可见性回填失败：{}", e.getMessage());
+        }
+        try {
+            int updated = jdbcTemplate.update(
+                "UPDATE video_uploads SET visibility = 'PUBLIC' WHERE visibility IS NULL OR visibility = ''"
+            );
+            if (updated > 0) {
+                log.info("数据库迁移完成：{} 条存量上传任务可见性回填为公开", updated);
+            }
+        } catch (Exception e) {
+            log.warn("数据库迁移跳过：存量上传任务可见性回填失败：{}", e.getMessage());
         }
     }
     private void createIndexIfNotExists(String indexName, String tableName, String columnSpec) {
