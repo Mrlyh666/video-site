@@ -1,6 +1,7 @@
 package com.videosite.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.videosite.common.ReviewStatus;
 import com.videosite.common.Visibility;
@@ -11,7 +12,9 @@ import com.videosite.dto.VideoListResponse;
 import com.videosite.dto.VideoUploadResponse;
 import com.videosite.entity.User;
 import com.videosite.entity.Video;
+import com.videosite.entity.VideoCollection;
 import com.videosite.mapper.UserMapper;
+import com.videosite.mapper.VideoCollectionMapper;
 import com.videosite.mapper.VideoMapper;
 import com.videosite.service.ai.AiAuditService;
 import com.videosite.service.ai.HybridRanker;
@@ -53,6 +56,7 @@ public class VideoService {
     private static final int SEMANTIC_CANDIDATES = 200;
 
     private final VideoMapper videoMapper;
+    private final VideoCollectionMapper videoCollectionMapper;
     private final UserMapper userMapper;
     private final CollectionService collectionService;
     private final VideoMetadataService videoMetadataService;
@@ -77,8 +81,10 @@ public class VideoService {
                         VideoMetadataService videoMetadataService,
                         @Value("${video.upload-path:uploads/videos/}") String uploadPath,
                         CacheManager cacheManager,
-                        AiAuditService aiAuditService) {
+                        AiAuditService aiAuditService,
+                        VideoCollectionMapper videoCollectionMapper) {
         this.videoMapper = videoMapper;
+        this.videoCollectionMapper = videoCollectionMapper;
         this.userMapper = userMapper;
         this.collectionService = collectionService;
         this.videoMetadataService = videoMetadataService;
@@ -279,8 +285,10 @@ public class VideoService {
             return null;
         }
         boolean owner = viewerId != null && viewerId.equals(video.getUploaderId());
+        // ch29：完整公开谓词加 visibility=PUBLIC——私密视频仅作者可见，与审核/下架同一路径拦截
         boolean visible = ReviewStatus.isPublic(video.getReviewStatus())
-                && (video.getIsHidden() == null || video.getIsHidden() == 0);
+                && (video.getIsHidden() == null || video.getIsHidden() == 0)
+                && Visibility.PUBLIC.equals(video.getVisibility());
         if (!visible && !owner) {
             return null;
         }
@@ -312,6 +320,8 @@ public class VideoService {
         resp.setReviewReason(video.getReviewReason());
         resp.setIsHidden(video.getIsHidden());
         resp.setHideReason(video.getHideReason());
+        // ch29：可见性原样返回（作者预览自己的 PRIVATE 视频时前端据此提示「仅自己可见」）
+        resp.setVisibility(video.getVisibility());
         // 查询所属合集（用于播放器页"本视频属于X合集"入口）
         CollectionResponse collection = collectionService.getVideoCollection(video.getId());
         if (collection != null) {
@@ -352,21 +362,83 @@ public class VideoService {
     }
 
     /**
+     * ch29：作者切换视频可见性（PUBLIC ↔ PRIVATE）。
+     * <p>
+     * 仅视频作者本人可操作；非作者与「视频不存在」返回同一句 {@code 视频不存在}，
+     * 避免攻击者借此探测私有视频是否存在（与详情接口同契约）。
+     * <ul>
+     *   <li><b>PUBLIC → PRIVATE</b>：删除该视频在 video_collections 的全部关联
+     *       （防止从合集页泄露），visibility 落库，并驱逐 recommendations 缓存；</li>
+     *   <li><b>PRIVATE → PUBLIC</b>：仅审核通过且未下架的视频可以重新进入公开池；
+     *       不动合集关联（转公开不误删），驱逐 recommendations 缓存让视频立刻回到推荐池。</li>
+     * </ul>
+     *
+     * @param videoId          视频 ID
+     * @param userId           当前登录用户 ID
+     * @param targetVisibility 目标可见性：PUBLIC / PRIVATE
+     * @throws IllegalArgumentException if 视频不存在/非作者、未过审或已下架时转公开、目标可见性非法
+     */
+    @org.springframework.transaction.annotation.Transactional
+    public void flipVisibility(Long videoId, Long userId, String targetVisibility) {
+        // 请求级参数先校验，不碰库
+        if (!Visibility.isValid(targetVisibility)) {
+            throw new IllegalArgumentException("visibility 非法");
+        }
+        Video video = videoMapper.selectById(videoId);
+        if (video == null || (video.getIsDeleted() != null && video.getIsDeleted() == 1)) {
+            throw new IllegalArgumentException("视频不存在");
+        }
+        // 非作者与「不存在」同话术，防止探测私有视频的存在性
+        if (userId == null || !userId.equals(video.getUploaderId())) {
+            throw new IllegalArgumentException("视频不存在");
+        }
+
+        if (Visibility.PRIVATE.equals(targetVisibility)) {
+            // 转私密：切断合集关联（防从合集页泄露），visibility 落库
+            videoCollectionMapper.delete(new LambdaQueryWrapper<VideoCollection>()
+                    .eq(VideoCollection::getVideoId, videoId));
+            videoMapper.update(null, new LambdaUpdateWrapper<Video>()
+                    .eq(Video::getId, videoId)
+                    .set(Video::getVisibility, Visibility.PRIVATE));
+        } else {
+            // 转公开：仅审核通过且未下架的私密视频可重新进入公开池
+            if (!ReviewStatus.isPublic(video.getReviewStatus())) {
+                throw new IllegalArgumentException("审核通过后才能公开");
+            }
+            if (video.getIsHidden() != null && video.getIsHidden() == 1) {
+                throw new IllegalArgumentException("已下架视频不能公开");
+            }
+            videoMapper.update(null, new LambdaUpdateWrapper<Video>()
+                    .eq(Video::getId, videoId)
+                    .set(Video::getVisibility, Visibility.PUBLIC));
+        }
+
+        // 两个方向都驱逐推荐缓存：变隐蔽要立刻从推荐消失，转公开要立刻进入推荐池
+        org.springframework.cache.Cache recCache = cacheManager.getCache("recommendations");
+        if (recCache != null) {
+            recCache.clear();
+        }
+    }
+
+    /**
      * 获取视频流资源用于播放。
      * <p>
-     * 只对审核通过且未下架的视频开放：视频流地址是裸 URL（&lt;video src&gt; 不带 Authorization 头），
-     * 无法在这里区分作者和访客。待审核/已驳回的视频要预览，走内部预览方法 + 预览凭证（见 PreviewTicketService）。
+     * 只对审核通过、未下架且公开（visibility=PUBLIC，ch29）的视频开放：视频流地址是裸 URL
+     * （&lt;video src&gt; 不带 Authorization 头），无法在这里区分作者和访客，因此私密视频
+     * 一律不走这个入口（返回 404，与「视频不存在」同话术）。
+     * 待审核/已驳回/私密视频要预览，走内部预览方法 + 预览凭证（见 PreviewTicketService）。
      *
      * @param videoId 视频 ID
      * @return 视频文件的 FileSystemResource，未找到、已撤下、已下架或未过审返回 null
      */
     public Resource getVideoStreamResource(Long videoId) {
         Video video = videoMapper.selectById(videoId);
-        // 视频不存在、已删除、已下架、未过审或无文件名
+        // 视频不存在、已删除、已下架、未过审、私密（ch29）或无文件名
         if (video == null || video.getFilename() == null
                 || (video.getIsDeleted() != null && video.getIsDeleted() == 1)
                 || (video.getIsHidden() != null && video.getIsHidden() == 1)
-                || !ReviewStatus.isPublic(video.getReviewStatus())) {
+                || !ReviewStatus.isPublic(video.getReviewStatus())
+                || !Visibility.PUBLIC.equals(video.getVisibility())) {
             return null;
         }
         Path filePath = Paths.get(uploadPath, video.getFilename());

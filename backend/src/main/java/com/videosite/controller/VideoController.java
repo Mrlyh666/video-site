@@ -205,4 +205,24 @@ public class VideoController {
         videoService.resubmitVideo(id, userId);
         return Result.success();
     }
+
+    /**
+     * ch29：切换视频可见性（PUBLIC ↔ PRIVATE），仅作者可操作。
+     * <p>
+     * 非作者/不存在统一返回「视频不存在」，与详情接口同契约（防探测）。
+     *
+     * @param id   视频 ID
+     * @param body {"visibility": "PUBLIC" | "PRIVATE"}
+     * @return Result<Void>，成功返回 200，失败返回错误信息
+     */
+    @PostMapping("/{id}/visibility")
+    public Result<Void> flipVisibility(@PathVariable Long id, @RequestBody Map<String, String> body) {
+        Long userId = (Long) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+        try {
+            videoService.flipVisibility(id, userId, body.get("visibility"));
+            return Result.success();
+        } catch (IllegalArgumentException e) {
+            return Result.error(e.getMessage());
+        }
+    }
 }

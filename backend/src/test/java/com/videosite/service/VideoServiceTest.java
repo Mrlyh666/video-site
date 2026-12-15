@@ -1,6 +1,7 @@
 package com.videosite.service;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -15,8 +16,10 @@ import com.videosite.dto.VideoUploadResponse;
 import com.videosite.entity.AuditRule;
 import com.videosite.entity.User;
 import com.videosite.entity.Video;
+import com.videosite.entity.VideoCollection;
 import com.videosite.mapper.AuditRuleMapper;
 import com.videosite.mapper.UserMapper;
+import com.videosite.mapper.VideoCollectionMapper;
 import com.videosite.mapper.VideoMapper;
 import com.videosite.service.ai.AiAuditService;
 import com.videosite.service.ai.AiSettingsService;
@@ -58,6 +61,9 @@ class VideoServiceTest {
 
     @Mock
     private VideoMapper videoMapper;
+
+    @Mock
+    private VideoCollectionMapper videoCollectionMapper;
 
     @Mock
     private UserMapper userMapper;
@@ -104,6 +110,8 @@ class VideoServiceTest {
         TableInfoHelper.initTableInfo(assistant, Video.class);
         // AiAuditService.loadEnabledRules() 用 LambdaQueryWrapper 查规则表，列名解析同样要有 TableInfo
         TableInfoHelper.initTableInfo(assistant, AuditRule.class);
+        // ch29：flipVisibility 用 LambdaQueryWrapper 删 video_collections 关联，列名解析同样要有 TableInfo
+        TableInfoHelper.initTableInfo(assistant, VideoCollection.class);
     }
 
     private VideoService videoService;
@@ -112,7 +120,7 @@ class VideoServiceTest {
     void setUp() {
         lenient().when(cacheManager.getCache("recommendations")).thenReturn(cache);
         videoService = new VideoService(videoMapper, userMapper, collectionService, videoMetadataService,
-                tempDir.toString(), cacheManager, aiAuditService);
+                tempDir.toString(), cacheManager, aiAuditService, videoCollectionMapper);
     }
 
     /** 事务同步是 ThreadLocal 状态，用过的测试必须清掉，避免影响后续用例。 */
@@ -401,6 +409,7 @@ class VideoServiceTest {
         video.setUploaderId(1L);
         video.setViews(10);
         video.setFileSize(1024L);
+        video.setVisibility(Visibility.PUBLIC);
 
         User uploader = new User();
         uploader.setId(1L);
@@ -1098,7 +1107,7 @@ class VideoServiceTest {
         AiAuditService realAudit = new AiAuditService(aiSettings, auditRuleMapper,
                 videoMapper, new ObjectMapper());
         VideoService service = new VideoService(videoMapper, userMapper, collectionService, realMetadata,
-                tempDir.toString(), cacheManager, realAudit);
+                tempDir.toString(), cacheManager, realAudit, videoCollectionMapper);
 
         service.finalizeVideo(mergedFile, "test.mp4", "标题", "简介", 1L, null, null, null);
 
@@ -1130,5 +1139,170 @@ class VideoServiceTest {
         assertEquals("合集不存在或不属于该用户", e.getMessage());
         // 视频已插库但请求失败：AI 不能在抛错之前就烧掉一次模型调用
         verify(aiAuditService, never()).schedule(any());
+    }
+    // ===== ch29：私密视频（详情/流作者可见 + 转公开端点）=====
+
+    /** 造一个审核通过、未下架、未删除的私密视频（默认 uploaderId=2）。 */
+    private Video privateVideo(Long uploaderId) {
+        Video video = new Video();
+        video.setId(1L);
+        video.setTitle("Private Video");
+        video.setFilename("1/video.mp4");
+        video.setUploaderId(uploaderId);
+        video.setIsDeleted(0);
+        video.setIsHidden(0);
+        video.setReviewStatus(ReviewStatus.APPROVED);
+        video.setVisibility(Visibility.PRIVATE);
+        return video;
+    }
+
+    @Test
+    @DisplayName("getVideoDetail 私密视频对非作者与匿名返回 null（与「视频不存在」同话术）")
+    void test_getVideoDetail_private_nonOwner_returnsNull() {
+        when(videoMapper.selectById(1L)).thenReturn(privateVideo(2L));
+
+        assertNull(videoService.getVideoDetail(1L, 3L), "其他登录用户不可见");
+        assertNull(videoService.getVideoDetail(1L), "匿名不可见");
+        verify(videoMapper, never()).updateById(any(Video.class));
+    }
+
+    @Test
+    @DisplayName("getVideoDetail 作者可看自己的私密视频：返回 visibility 字段且预览不计播放量")
+    void test_getVideoDetail_private_owner_visible() {
+        Video video = privateVideo(2L);
+        video.setViews(5);
+        User uploader = new User();
+        uploader.setId(2L);
+        uploader.setUsername("owner");
+        when(videoMapper.selectById(1L)).thenReturn(video);
+        when(userMapper.selectById(2L)).thenReturn(uploader);
+
+        VideoDetailResponse detail = videoService.getVideoDetail(1L, 2L);
+
+        assertNotNull(detail);
+        assertEquals(Visibility.PRIVATE, detail.getVisibility());
+        assertEquals(5, detail.getViews(), "作者预览自己的私密视频不应增加播放量");
+        verify(videoMapper, never()).updateById(any(Video.class));
+    }
+
+    @Test
+    @DisplayName("getVideoStreamResource 私密视频不提供公开流（裸 URL 无法鉴权，404 与不存在同话术）")
+    void test_getVideoStreamResource_private_nonOwner_rejected() {
+        when(videoMapper.selectById(1L)).thenReturn(privateVideo(2L));
+
+        assertNull(videoService.getVideoStreamResource(1L));
+    }
+
+    @Test
+    @DisplayName("flipVisibility PUBLIC→PRIVATE：删合集关联（防泄露）+ 驱逐推荐缓存")
+    void test_flipVisibility_publicToPrivate_removesCollectionLinksAndEvictsCache() {
+        Video video = privateVideo(2L);
+        video.setVisibility(Visibility.PUBLIC);
+        when(videoMapper.selectById(1L)).thenReturn(video);
+        when(videoMapper.update(isNull(), any(LambdaUpdateWrapper.class))).thenReturn(1);
+
+        videoService.flipVisibility(1L, 2L, Visibility.PRIVATE);
+
+        // 合集关联必须按 videoId 删除（防止从合集页泄露）
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<LambdaQueryWrapper<VideoCollection>> deleteCaptor =
+                ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(videoCollectionMapper).delete(deleteCaptor.capture());
+        // 先触发 SQL 片段生成（MP 的条件值是懒格式化，不生成 SQL 不进 paramNameValuePairs）
+        String deleteSql = deleteCaptor.getValue().getTargetSql();
+        assertTrue(deleteSql.contains("video_id"), "必须按 videoId 删除合集关联，实际 SQL：" + deleteSql);
+        assertTrue(deleteCaptor.getValue().getParamNameValuePairs().containsValue(1L),
+                "必须按 videoId=1 删除合集关联");
+
+        // visibility 落库
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<LambdaUpdateWrapper<Video>> captor = ArgumentCaptor.forClass(LambdaUpdateWrapper.class);
+        verify(videoMapper).update(isNull(), captor.capture());
+        assertTrue(captor.getValue().getSqlSet().contains("visibility"));
+        assertTrue(captor.getValue().getParamNameValuePairs().containsValue(Visibility.PRIVATE));
+
+        // 推荐缓存立刻失效
+        verify(cache).clear();
+    }
+
+    @Test
+    @DisplayName("flipVisibility PRIVATE→PUBLIC：审核通过的视频成功转公开并驱逐推荐缓存")
+    void test_flipVisibility_privateToPublic_approved_succeeds() {
+        when(videoMapper.selectById(1L)).thenReturn(privateVideo(2L));
+        when(videoMapper.update(isNull(), any(LambdaUpdateWrapper.class))).thenReturn(1);
+
+        videoService.flipVisibility(1L, 2L, Visibility.PUBLIC);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<LambdaUpdateWrapper<Video>> captor = ArgumentCaptor.forClass(LambdaUpdateWrapper.class);
+        verify(videoMapper).update(isNull(), captor.capture());
+        assertTrue(captor.getValue().getSqlSet().contains("visibility"));
+        assertTrue(captor.getValue().getParamNameValuePairs().containsValue(Visibility.PUBLIC));
+        // 转公开重新进入公开池，推荐缓存同样要失效
+        verify(cache).clear();
+    }
+
+    @Test
+    @DisplayName("flipVisibility PRIVATE→PUBLIC：待审核视频拒绝——「审核通过后才能公开」")
+    void test_flipVisibility_privateToPublic_pending_rejectedWithMessage() {
+        Video video = privateVideo(2L);
+        video.setReviewStatus(ReviewStatus.PENDING);
+        when(videoMapper.selectById(1L)).thenReturn(video);
+
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> videoService.flipVisibility(1L, 2L, Visibility.PUBLIC));
+
+        assertEquals("审核通过后才能公开", e.getMessage());
+        verify(videoMapper, never()).update(any(), any());
+        verify(cache, never()).clear();
+    }
+
+    @Test
+    @DisplayName("flipVisibility PRIVATE→PUBLIC：已下架视频拒绝——「已下架视频不能公开」")
+    void test_flipVisibility_privateToPublic_hidden_rejectedWithMessage() {
+        Video video = privateVideo(2L);
+        video.setIsHidden(1);
+        when(videoMapper.selectById(1L)).thenReturn(video);
+
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> videoService.flipVisibility(1L, 2L, Visibility.PUBLIC));
+
+        assertEquals("已下架视频不能公开", e.getMessage());
+        verify(videoMapper, never()).update(any(), any());
+        verify(cache, never()).clear();
+    }
+
+    @Test
+    @DisplayName("flipVisibility 非作者报「视频不存在」（与不存在同话术，防探测）")
+    void test_flipVisibility_notOwner_throwsVideoNotFound() {
+        when(videoMapper.selectById(1L)).thenReturn(privateVideo(2L));
+
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> videoService.flipVisibility(1L, 3L, Visibility.PUBLIC));
+
+        assertEquals("视频不存在", e.getMessage());
+        verify(videoMapper, never()).update(any(), any());
+        verify(videoCollectionMapper, never()).delete(any());
+    }
+
+    @Test
+    @DisplayName("flipVisibility PRIVATE→PUBLIC 不动合集关联（转公开不误删，spec 钉子）")
+    void test_flipVisibility_privateToPublic_doesNotTouchCollectionLinks() {
+        when(videoMapper.selectById(1L)).thenReturn(privateVideo(2L));
+        when(videoMapper.update(isNull(), any(LambdaUpdateWrapper.class))).thenReturn(1);
+
+        videoService.flipVisibility(1L, 2L, Visibility.PUBLIC);
+
+        verify(videoCollectionMapper, never()).delete(any());
+    }
+
+    @Test
+    @DisplayName("flipVisibility 非法目标可见性报「visibility 非法」，不碰库")
+    void test_flipVisibility_invalidTarget_throwsIllegalArgument() {
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> videoService.flipVisibility(1L, 2L, "FRIENDS_ONLY"));
+
+        assertEquals("visibility 非法", e.getMessage());
+        verifyNoInteractions(videoMapper, videoCollectionMapper, cache);
     }
 }
