@@ -315,9 +315,20 @@ function applySuggestedDesc(task) {
 
 function applySuggestedTag(task, tag) {
   const current = form.description || ''
-  if (current.includes(`#${tag}`)) return
-  form.description = current ? `${current} #${tag}` : `#${tag}`
-  ElMessage.success(`已把 #${tag} 加到描述`)
+  if (!current.includes(`#${tag}`)) {
+    form.description = current ? `${current} #${tag}` : `#${tag}`
+  }
+  // AI 建议同时进入真标签体系（video_tags）：卡片胶囊、首页标签筛选都认这里
+  if (!form.tags.includes(tag)) {
+    if (form.tags.length >= 10) {
+      ElMessage.warning(`「${tag}」未加入：标签最多 10 个`)
+    } else {
+      form.tags.push(tag)
+      ElMessage.success(`已把「${tag}」加入标签`)
+    }
+  } else {
+    ElMessage.success(`「${tag}」已在标签里`)
+  }
 }
 
 // ===== 合集管理 =====
