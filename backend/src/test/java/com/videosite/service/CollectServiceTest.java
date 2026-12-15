@@ -78,6 +78,11 @@ class CollectServiceTest {
         group.setUserId(2L);
         // 指定 groupId，校验归属通过
         when(collectGroupMapper.selectById(100L)).thenReturn(group);
+        // ch29 守卫：视频必须存在且公开
+        Video video = new Video();
+        video.setId(1L);
+        video.setReviewStatus("APPROVED");
+        when(videoMapper.selectById(1L)).thenReturn(video);
         VideoCollect existing = new VideoCollect();
         existing.setId(1L);
         when(videoCollectMapper.selectOne(any())).thenReturn(existing);
@@ -97,9 +102,32 @@ class CollectServiceTest {
         group.setId(100L);
         group.setUserId(99L); // 不属于当前用户
         when(collectGroupMapper.selectById(100L)).thenReturn(group);
+        // ch29 守卫：视频必须存在且公开
+        Video video = new Video();
+        video.setId(1L);
+        video.setReviewStatus("APPROVED");
+        when(videoMapper.selectById(1L)).thenReturn(video);
 
         assertThrows(IllegalArgumentException.class,
                 () -> collectService.toggleCollect(1L, 2L, 100L));
+    }
+
+    @Test
+    @DisplayName("toggleCollect rejects on private video")
+    void test_toggle_onPrivateVideo_rejected() {
+        // 审核通过但为私密视频：收藏一律拒绝（作者本人也不例外）
+        Video video = new Video();
+        video.setId(1L);
+        video.setUploaderId(2L);
+        video.setReviewStatus("APPROVED");
+        video.setVisibility("PRIVATE");
+        when(videoMapper.selectById(1L)).thenReturn(video);
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> collectService.toggleCollect(1L, 2L, null));
+        assertEquals("视频不存在或已下架", exception.getMessage());
+        verify(videoCollectMapper, never()).insert(any(VideoCollect.class));
+        verify(notificationService, never()).createAndPush(any(), any(), any(), any(), any());
     }
 
     @Test

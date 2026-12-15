@@ -2,6 +2,8 @@ package com.videosite.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.videosite.common.ReviewStatus;
+import com.videosite.common.Visibility;
 import com.videosite.dto.LikeResponse;
 import com.videosite.entity.Video;
 import com.videosite.entity.VideoLike;
@@ -39,6 +41,16 @@ public class LikeService {
      */
     @Transactional
     public LikeResponse toggleLike(Long videoId, Long userId) {
+        // ch29 守卫：视频不存在（含 is_deleted=1，逻辑删除由 selectById 过滤）/已下架/
+        // 未过审/私密视频一律不可互动——PRIVATE 即使审核通过也拒绝，作者本人同样不做例外
+        Video video = videoMapper.selectById(videoId);
+        if (video == null
+                || (video.getIsHidden() != null && video.getIsHidden() == 1)
+                || !ReviewStatus.isPublic(video.getReviewStatus())
+                || Visibility.PRIVATE.equals(video.getVisibility())) {
+            throw new IllegalArgumentException("视频不存在或已下架");
+        }
+
         LambdaQueryWrapper<VideoLike> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(VideoLike::getVideoId, videoId)
                .eq(VideoLike::getUserId, userId);
@@ -59,8 +71,7 @@ public class LikeService {
             updateLikeCount(videoId, 1);
             liked = true;
             // 通知视频上传者（第十三章：点赞通知）
-            Video video = videoMapper.selectById(videoId);
-            if (video != null && video.getUploaderId() != null) {
+            if (video.getUploaderId() != null) {
                 notificationService.createAndPush(video.getUploaderId(), userId, "like", videoId, "赞了你的视频");
             }
         }

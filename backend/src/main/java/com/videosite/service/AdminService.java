@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.videosite.common.JwtUtil;
 import com.videosite.common.ReviewStatus;
+import com.videosite.common.Visibility;
 import com.videosite.dto.AdminLoginRequest;
 import com.videosite.dto.AdminLoginResponse;
 import com.videosite.dto.AdminStatsResponse;
@@ -478,7 +479,7 @@ public class AdminService {
                 .set(Video::getReviewerId, reviewerId)
                 .set(Video::getReviewedAt, java.time.LocalDateTime.now()));
         notificationService.createAndPush(video.getUploaderId(), null, "video_approved",
-                videoId, "您上传的视频《" + video.getTitle() + "》已审核通过，现在可以被其他人看到了。");
+                videoId, approveNotificationContent(video));
         refreshEmbedding(video);
     }
 
@@ -507,10 +508,20 @@ public class AdminService {
                 .set(Video::getReviewedAt, java.time.LocalDateTime.now()));
         for (Video video : videos) {
             notificationService.createAndPush(video.getUploaderId(), null, "video_approved",
-                    video.getId(), "您上传的视频《" + video.getTitle() + "》已审核通过，现在可以被其他人看到了。");
+                    video.getId(), approveNotificationContent(video));
             refreshEmbedding(video);
         }
         return ids.size();
+    }
+
+    /**
+     * 审核通过通知文案（ch29）：按视频可见性区分。
+     * 公开视频 → 已公开；私密视频 → 提示可在我的主页管理（两处审批共用，保持同一格式）。
+     */
+    private String approveNotificationContent(Video video) {
+        return Visibility.PRIVATE.equals(video.getVisibility())
+                ? String.format("你上传的视频《%s》已设为私密，可在我的主页管理", video.getTitle())
+                : String.format("你上传的视频《%s》审核通过，已公开", video.getTitle());
     }
 
     /**
