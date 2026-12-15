@@ -2,6 +2,8 @@ package com.videosite.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.videosite.common.ReviewStatus;
+import com.videosite.common.Visibility;
 import com.videosite.dto.CollectionResponse;
 import com.videosite.dto.VideoListResponse;
 import com.videosite.entity.Collection;
@@ -211,10 +213,15 @@ public class CollectionService {
         if (relations.isEmpty()) return List.of();
 
         List<Long> videoIds = relations.stream().map(VideoCollection::getVideoId).toList();
-        List<Video> videos = videoMapper.selectBatchIds(videoIds);
+        // ch29：完整公开谓词下推到 SQL（is_deleted=0 由 @TableLogic 自动追加）——
+        // 待审/已驳回/私密视频即使还挂在合集里也不对外展示
+        List<Video> videos = videoMapper.selectList(new LambdaQueryWrapper<Video>()
+                .in(Video::getId, videoIds)
+                .eq(Video::getIsHidden, 0)
+                .eq(Video::getReviewStatus, ReviewStatus.APPROVED)
+                .eq(Video::getVisibility, Visibility.PUBLIC));
 
         Map<Long, Video> videoMap = videos.stream()
-                .filter(v -> v.getIsHidden() == null || v.getIsHidden() == 0)
                 .collect(Collectors.toMap(Video::getId, v -> v));
 
         // 合集内视频的 uploader 即合集拥有者，取一次复用，消除 N+1

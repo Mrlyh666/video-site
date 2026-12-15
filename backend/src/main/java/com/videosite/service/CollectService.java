@@ -196,7 +196,13 @@ public class CollectService {
             return List.of();
         }
         List<Long> videoIds = collects.stream().map(VideoCollect::getVideoId).toList();
-        List<Video> videos = videoMapper.selectBatchIds(videoIds);
+        // ch29：完整公开谓词下推到 SQL（is_deleted=0 由 @TableLogic 自动追加）——
+        // 收藏夹对收藏者本人也隐藏 PRIVATE（spec §5.2 裁决），顺带修 PENDING/REJECTED 泄露
+        List<Video> videos = videoMapper.selectList(new LambdaQueryWrapper<Video>()
+                .in(Video::getId, videoIds)
+                .eq(Video::getIsHidden, 0)
+                .eq(Video::getReviewStatus, ReviewStatus.APPROVED)
+                .eq(Video::getVisibility, Visibility.PUBLIC));
 
         // 填充上传者信息
         List<VideoListResponse> result = new ArrayList<>();

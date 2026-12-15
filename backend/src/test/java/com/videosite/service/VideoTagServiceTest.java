@@ -6,7 +6,10 @@ import com.videosite.entity.VideoTag;
 import com.videosite.mapper.VideoMapper;
 import com.videosite.mapper.VideoTagMapper;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import com.videosite.common.ReviewStatus;
+import com.videosite.common.Visibility;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -171,6 +174,53 @@ class VideoTagServiceTest {
     void test_countVideosByTag() {
         when(videoTagMapper.selectCount(any())).thenReturn(3L);
         assertEquals(3L, service.countVideosByTag("前端"));
+    }
+
+    // ===== ch29 Task 5：标签云完整公开谓词 =====
+
+    @Test
+    @DisplayName("listDistinct: 标签云只取公开视频的标签（显式子查询 videos 套完整公开谓词）")
+    void test_listDistinct_excludesPrivate() {
+        when(videoTagMapper.selectList(any())).thenReturn(List.of(row(1L, "前端", 0)));
+
+        List<Tag> tags = service.listDistinct();
+
+        assertEquals(List.of("最新", "最多播放", "前端"), tags.stream().map(Tag::getName).toList());
+        // 谓词必须下推到 SQL：MP 条件值是懒格式化，先 getTargetSql() 再断言参数
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<LambdaQueryWrapper<VideoTag>> captor = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(videoTagMapper).selectList(captor.capture());
+        LambdaQueryWrapper<VideoTag> wrapper = captor.getValue();
+        String sql = wrapper.getTargetSql();
+        assertTrue(wrapper.getParamNameValuePairs().containsValue(Visibility.PUBLIC),
+                "标签云必须带 visibility='PUBLIC' 条件：" + wrapper.getParamNameValuePairs());
+        assertTrue(wrapper.getParamNameValuePairs().containsValue(ReviewStatus.APPROVED),
+                "标签云必须带 review_status='APPROVED' 条件：" + wrapper.getParamNameValuePairs());
+        assertTrue(sql.contains("video_id IN (SELECT id FROM videos"),
+                "必须显式关联 videos 表过滤：" + sql);
+        assertTrue(sql.contains("is_deleted = 0") && sql.contains("is_hidden = 0"),
+                "子查询必须带完整公开谓词：" + sql);
+    }
+
+    @Test
+    @DisplayName("countVideosByTag: 计数与标签云同口径，只数公开视频")
+    void test_countVideosByTag_excludesPrivate() {
+        when(videoTagMapper.selectCount(any())).thenReturn(2L);
+
+        assertEquals(2L, service.countVideosByTag("前端"));
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<LambdaQueryWrapper<VideoTag>> captor = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(videoTagMapper).selectCount(captor.capture());
+        LambdaQueryWrapper<VideoTag> wrapper = captor.getValue();
+        String sql = wrapper.getTargetSql();
+        assertTrue(wrapper.getParamNameValuePairs().containsValue(Visibility.PUBLIC),
+                "标签计数必须带 visibility='PUBLIC' 条件：" + wrapper.getParamNameValuePairs());
+        assertTrue(wrapper.getParamNameValuePairs().containsValue(ReviewStatus.APPROVED),
+                "标签计数必须带 review_status='APPROVED' 条件：" + wrapper.getParamNameValuePairs());
+        assertTrue(sql.contains("video_id IN (SELECT id FROM videos"),
+                "计数必须显式关联 videos 表过滤：" + sql);
+        assertTrue(sql.contains("name ="), "必须按标签名过滤：" + sql);
     }
 
     // ===== 删除 / 覆盖保存 =====

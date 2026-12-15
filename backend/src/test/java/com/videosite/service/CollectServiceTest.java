@@ -1,6 +1,12 @@
 package com.videosite.service;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import com.videosite.common.ReviewStatus;
+import com.videosite.common.Visibility;
 import com.videosite.dto.CollectGroupResponse;
+import com.videosite.dto.VideoListResponse;
 import com.videosite.entity.CollectGroup;
 import com.videosite.entity.User;
 import com.videosite.entity.Video;
@@ -9,10 +15,13 @@ import com.videosite.mapper.CollectGroupMapper;
 import com.videosite.mapper.UserMapper;
 import com.videosite.mapper.VideoCollectMapper;
 import com.videosite.mapper.VideoMapper;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -41,6 +50,13 @@ class CollectServiceTest {
     private NotificationService notificationService;
 
     private CollectService collectService;
+
+    /** LambdaQueryWrapper 的列名解析依赖 TableInfo 缓存，纯单测没有 Spring 容器，手动注册一次。 */
+    @BeforeAll
+    static void initTableInfo() {
+        MapperBuilderAssistant assistant = new MapperBuilderAssistant(new MybatisConfiguration(), "");
+        TableInfoHelper.initTableInfo(assistant, Video.class);
+    }
 
     @BeforeEach
     void setUp() {
@@ -212,5 +228,40 @@ class CollectServiceTest {
     void test_isCollected() {
         when(videoCollectMapper.selectCount(any())).thenReturn(1L);
         assertTrue(collectService.isCollected(1L, 2L));
+    }
+
+    // ===== ch29 Task 5：收藏夹视频列表完整公开谓词 =====
+
+    @Test
+    @DisplayName("getGroupVideos: 只返回完整公开谓词的视频（对收藏者本人也隐藏 PRIVATE，修 PENDING/REJECTED 泄露）")
+    void test_getGroupVideos_excludesPrivate() {
+        VideoCollect collect = new VideoCollect();
+        collect.setCollectGroupId(100L);
+        collect.setVideoId(7L);
+        when(videoCollectMapper.selectList(any())).thenReturn(List.of(collect));
+        Video publicVideo = new Video();
+        publicVideo.setId(7L);
+        publicVideo.setTitle("公开视频");
+        publicVideo.setUploaderId(9L);
+        when(videoMapper.selectList(any())).thenReturn(List.of(publicVideo));
+
+        List<VideoListResponse> result = collectService.getGroupVideos(100L);
+
+        assertEquals(1, result.size());
+        assertEquals("公开视频", result.get(0).getTitle());
+
+        // 谓词必须下推到 SQL：MP 条件值是懒格式化，先 getTargetSql() 再断言参数
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<LambdaQueryWrapper<Video>> captor = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(videoMapper).selectList(captor.capture());
+        LambdaQueryWrapper<Video> wrapper = captor.getValue();
+        String sql = wrapper.getTargetSql();
+        assertTrue(wrapper.getParamNameValuePairs().containsValue(Visibility.PUBLIC),
+                "收藏夹列表必须带 visibility='PUBLIC' 条件（对收藏者本人也隐藏）：" + wrapper.getParamNameValuePairs());
+        assertTrue(wrapper.getParamNameValuePairs().containsValue(ReviewStatus.APPROVED),
+                "收藏夹列表必须带 review_status='APPROVED' 条件（修待审/驳回泄露）：" + wrapper.getParamNameValuePairs());
+        assertTrue(wrapper.getParamNameValuePairs().containsValue(0),
+                "收藏夹列表必须带 is_hidden=0 条件：" + wrapper.getParamNameValuePairs());
+        assertTrue(sql.contains("id IN"), "必须按收藏的视频 id 查询：" + sql);
     }
 }

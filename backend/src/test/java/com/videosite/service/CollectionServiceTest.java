@@ -1,9 +1,15 @@
 package com.videosite.service;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.videosite.common.ReviewStatus;
+import com.videosite.common.Visibility;
 import com.videosite.dto.CollectionResponse;
+import com.videosite.dto.VideoListResponse;
 import com.videosite.entity.Collection;
 import com.videosite.entity.User;
+import com.videosite.entity.Video;
+import com.videosite.entity.VideoCollection;
 import com.videosite.mapper.CollectionMapper;
 import com.videosite.mapper.UserMapper;
 import com.videosite.mapper.VideoCollectionMapper;
@@ -57,6 +63,7 @@ class CollectionServiceTest {
                 new org.apache.ibatis.builder.MapperBuilderAssistant(configuration, "");
         com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(assistant, Collection.class);
         com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(assistant, com.videosite.entity.VideoCollection.class);
+        com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(assistant, Video.class);
     }
 
     @BeforeEach
@@ -269,5 +276,44 @@ class CollectionServiceTest {
         assertEquals(0, result.get(0).getVideoCount());
         assertEquals("lyh", result.get(0).getUploaderName());
         assertNull(result.get(0).getCoverThumbnail());
+    }
+
+    // ===== ch29 Task 5：合集视频列表完整公开谓词 =====
+
+    @Test
+    @DisplayName("getCollectionVideos: 只返回完整公开谓词的视频（私密/待审/已下架均排除）")
+    void test_getCollectionVideos_excludesPrivate() {
+        when(collectionMapper.selectById(3L)).thenReturn(collection(3L, 2L));
+        VideoCollection vc = new VideoCollection();
+        vc.setCollectionId(3L);
+        vc.setVideoId(7L);
+        when(videoCollectionMapper.selectList(any())).thenReturn(List.of(vc));
+        Video publicVideo = new Video();
+        publicVideo.setId(7L);
+        publicVideo.setTitle("公开视频");
+        publicVideo.setUploaderId(2L);
+        when(videoMapper.selectList(any())).thenReturn(List.of(publicVideo));
+        User owner = new User();
+        owner.setUsername("lyh");
+        when(userMapper.selectById(2L)).thenReturn(owner);
+
+        List<VideoListResponse> result = collectionService.getCollectionVideos(3L);
+
+        assertEquals(1, result.size());
+        assertEquals("公开视频", result.get(0).getTitle());
+
+        // 谓词必须下推到 SQL：MP 条件值是懒格式化，先 getTargetSql() 再断言参数
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<LambdaQueryWrapper<Video>> captor = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(videoMapper).selectList(captor.capture());
+        LambdaQueryWrapper<Video> wrapper = captor.getValue();
+        String sql = wrapper.getTargetSql();
+        assertTrue(wrapper.getParamNameValuePairs().containsValue(Visibility.PUBLIC),
+                "合集视频列表必须带 visibility='PUBLIC' 条件：" + wrapper.getParamNameValuePairs());
+        assertTrue(wrapper.getParamNameValuePairs().containsValue(ReviewStatus.APPROVED),
+                "合集视频列表必须带 review_status='APPROVED' 条件（修待审泄露）：" + wrapper.getParamNameValuePairs());
+        assertTrue(wrapper.getParamNameValuePairs().containsValue(0),
+                "合集视频列表必须带 is_hidden=0 条件：" + wrapper.getParamNameValuePairs());
+        assertTrue(sql.contains("id IN"), "必须按合集内视频 id 查询：" + sql);
     }
 }

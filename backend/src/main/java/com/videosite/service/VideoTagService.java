@@ -1,6 +1,8 @@
 package com.videosite.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.videosite.common.ReviewStatus;
+import com.videosite.common.Visibility;
 import com.videosite.dto.Tag;
 import com.videosite.entity.Video;
 import com.videosite.entity.VideoTag;
@@ -78,6 +80,9 @@ public class VideoTagService {
 
     /**
      * 首页标签栏：默认标签（最新 / 最多播放）+ 全站出现过的视频标签名（去重，按首次出现顺序）。
+     * <p>
+     * ch29：video_tags 不带审核/可见性字段，必须显式关联 videos 套完整公开谓词，
+     * 否则私密/待审/已下架视频的标签会泄进标签云（计数口径与 listDistinct 保持一致）。
      */
     public List<Tag> listDistinct() {
         List<Tag> result = new ArrayList<>();
@@ -85,7 +90,7 @@ public class VideoTagService {
         result.add(DEFAULT_VIEWS);
         Set<String> seen = new LinkedHashSet<>();
         for (VideoTag row : videoTagMapper.selectList(
-                new LambdaQueryWrapper<VideoTag>().orderByAsc(VideoTag::getId))) {
+                publicVideoTagWrapper().orderByAsc(VideoTag::getId))) {
             if (seen.add(row.getName())) {
                 result.add(tag(row.getName(), null));
             }
@@ -96,7 +101,20 @@ public class VideoTagService {
     /** 某个标签名下的视频数量，供标签栏显示热度。 */
     public long countVideosByTag(String name) {
         return videoTagMapper.selectCount(
-                new LambdaQueryWrapper<VideoTag>().eq(VideoTag::getName, name));
+                publicVideoTagWrapper().eq(VideoTag::getName, name));
+    }
+
+    /**
+     * 只取公开视频标签的查询条件：video_id IN (公开视频 id)。
+     * <p>
+     * 用绑定参数的子查询（{0}/{1} 进 paramNameValuePairs），与 VideoService.getVideoList
+     * 的标签筛选同款写法；is_deleted 在裸 SQL 里必须显式写出（@TableLogic 不作用于子查询）。
+     */
+    private LambdaQueryWrapper<VideoTag> publicVideoTagWrapper() {
+        return new LambdaQueryWrapper<VideoTag>()
+                .apply("video_id IN (SELECT id FROM videos WHERE is_deleted = 0 AND is_hidden = 0"
+                                + " AND review_status = {0} AND visibility = {1})",
+                        ReviewStatus.APPROVED, Visibility.PUBLIC);
     }
 
     /** 是否存在该视频下同名标签。 */
