@@ -26,10 +26,11 @@ public interface VideoMapper extends BaseMapper<Video> {
      * <p>
      * 标题/描述匹配用 LIKE 占位符传参（pattern 已由 Service 转义 % 和 _），
      * 分页由 MyBatis-Plus 的 PaginationInnerInterceptor 处理。
-     * 因为按 @TableLogic 的字段手写了 is_deleted 条件，所以这里显式过滤。
+     * 因为按 @TableLogic 的字段手写了 is_deleted 条件，所以这里显式过滤；
+     * ch29：公开搜索同样只出 PUBLIC 视频（与 wrapper 路径的公开谓词保持一致）。
      */
     @Select("SELECT * FROM videos "
-            + "WHERE is_deleted = 0 AND is_hidden = 0 AND review_status = 'APPROVED' "
+            + "WHERE is_deleted = 0 AND is_hidden = 0 AND review_status = 'APPROVED' AND visibility = 'PUBLIC' "
             + "AND (title LIKE #{pattern} OR description LIKE #{pattern}) "
             + "ORDER BY CASE WHEN title LIKE #{pattern} THEN 0 ELSE 1 END, views DESC, created_at DESC")
     IPage<Video> searchByRelevance(IPage<Video> page, @Param("pattern") String pattern);

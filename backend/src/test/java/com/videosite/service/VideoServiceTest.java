@@ -3,6 +3,7 @@ package com.videosite.service;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -25,6 +26,8 @@ import com.videosite.service.ai.AiAuditService;
 import com.videosite.service.ai.AiSettingsService;
 import com.videosite.service.ai.ChatClient;
 import com.videosite.service.ai.EmbeddingClient;
+import com.videosite.service.ai.VideoEmbeddingService;
+import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -40,6 +43,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.core.io.Resource;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -51,6 +55,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -1304,5 +1309,157 @@ class VideoServiceTest {
 
         assertEquals("visibility 非法", e.getMessage());
         verifyNoInteractions(videoMapper, videoCollectionMapper, cache);
+    }
+
+    // ===== ch29 Task 4：公开读路径过滤私密视频 =====
+
+    /**
+     * ch29：断言公开查询的 wrapper 带 visibility='PUBLIC' 条件。
+     * MP 的条件值是懒格式化，必须先 getTargetSql() 强制生成 SQL，值才会进 paramNameValuePairs。
+     */
+    private void assertPublicFilter(LambdaQueryWrapper<Video> wrapper) {
+        wrapper.getTargetSql();
+        assertTrue(wrapper.getParamNameValuePairs().containsValue(Visibility.PUBLIC),
+                "公开查询必须带 visibility='PUBLIC' 条件，实际参数：" + wrapper.getParamNameValuePairs());
+    }
+
+    private void stubSelectPageEmpty() {
+        doAnswer(invocation -> {
+            Page<Video> page = invocation.getArgument(0);
+            page.setRecords(List.of());
+            page.setTotal(0L);
+            return page;
+        }).when(videoMapper).selectPage(any(Page.class), any());
+    }
+
+    @Test
+    @DisplayName("getVideoList 两个重载都只查 PUBLIC 视频")
+    void test_getVideoList_excludesPrivate() {
+        stubSelectPageEmpty();
+
+        videoService.getVideoList(1, 20, "latest");
+        videoService.getVideoList(1, 20, "latest", "音乐");
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<LambdaQueryWrapper<Video>> captor = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(videoMapper, times(2)).selectPage(any(Page.class), captor.capture());
+        for (LambdaQueryWrapper<Video> wrapper : captor.getAllValues()) {
+            assertPublicFilter(wrapper);
+        }
+    }
+
+    @Test
+    @DisplayName("searchVideos 关键词路径只查 PUBLIC 视频")
+    void test_searchVideos_excludesPrivate() {
+        stubSelectPageEmpty();
+
+        videoService.searchVideos("测试", 1, 10, "latest");
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<LambdaQueryWrapper<Video>> captor = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(videoMapper).selectPage(any(Page.class), captor.capture());
+        assertPublicFilter(captor.getValue());
+    }
+
+    @Test
+    @DisplayName("aiSearch 关键词兜底走相关性 SQL，且 SQL 过滤私密视频")
+    void test_aiSearch_keywordFallback_excludesPrivate() throws Exception {
+        doAnswer(invocation -> {
+            Page<Video> page = invocation.getArgument(0);
+            page.setRecords(List.of());
+            page.setTotal(0L);
+            return page;
+        }).when(videoMapper).searchByRelevance(any(Page.class), any());
+
+        videoService.aiSearch("测试", 1, 10);
+
+        // 未装配向量服务 → 兜底走 searchVideos 的相关性 SQL
+        verify(videoMapper).searchByRelevance(any(Page.class), eq("%测试%"));
+        // mapper 是 mock，自定义 SQL 不会真执行——直接检查 @Select 注解文本
+        String sql = String.join(" ", VideoMapper.class
+                .getMethod("searchByRelevance", IPage.class, String.class)
+                .getAnnotation(Select.class)
+                .value());
+        assertTrue(sql.contains("visibility = 'PUBLIC'"),
+                "searchByRelevance 必须过滤私密视频，实际 SQL：" + sql);
+    }
+
+    @Test
+    @DisplayName("aiSearch 语义路径：候选集中的私密视频在内存过滤阶段被剔除")
+    void test_aiSearch_semantic_excludesPrivate() {
+        VideoEmbeddingService embedding = mock(VideoEmbeddingService.class);
+        when(embedding.isEnabled()).thenReturn(true);
+        when(embedding.search(anyString(), anyInt())).thenReturn(List.of(1L, 2L));
+        ReflectionTestUtils.setField(videoService, "videoEmbeddingService", embedding);
+
+        Video publicVideo = new Video();
+        publicVideo.setId(1L);
+        publicVideo.setTitle("Public Video");
+        publicVideo.setUploaderId(1L);
+        publicVideo.setIsDeleted(0);
+        publicVideo.setIsHidden(0);
+        publicVideo.setReviewStatus(ReviewStatus.APPROVED);
+        publicVideo.setVisibility(Visibility.PUBLIC);
+
+        Video privateVideo = privateVideo(2L);
+        privateVideo.setId(2L);
+
+        doAnswer(invocation -> {
+            Page<Video> page = invocation.getArgument(0);
+            page.setRecords(List.of());
+            page.setTotal(0L);
+            return page;
+        }).when(videoMapper).searchByRelevance(any(Page.class), any());
+        when(videoMapper.selectBatchIds(anyCollection())).thenReturn(List.of(publicVideo, privateVideo));
+        when(userMapper.selectBatchIds(anyCollection())).thenReturn(List.of());
+
+        Page<VideoListResponse> result = videoService.aiSearch("测试", 1, 10);
+
+        assertEquals(1, result.getRecords().size(), "私密视频必须被过滤掉");
+        assertEquals("Public Video", result.getRecords().get(0).getTitle());
+    }
+
+    @Test
+    @DisplayName("getRecommendations 热门/最新两路都只查 PUBLIC 视频")
+    void test_getRecommendations_excludesPrivate() {
+        stubSelectPageEmpty();
+
+        videoService.getRecommendations();
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<LambdaQueryWrapper<Video>> captor = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(videoMapper, times(2)).selectPage(any(Page.class), captor.capture());
+        for (LambdaQueryWrapper<Video> wrapper : captor.getAllValues()) {
+            assertPublicFilter(wrapper);
+        }
+    }
+
+    @Test
+    @DisplayName("getVideosByUploaderId 非作者视角只查 PUBLIC 视频")
+    void test_getVideosByUploaderId_nonOwner_excludesPrivate() {
+        stubSelectPageEmpty();
+
+        videoService.getVideosByUploaderId(2L, 3L, 1, 20);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<LambdaQueryWrapper<Video>> captor = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(videoMapper).selectPage(any(Page.class), captor.capture());
+        assertPublicFilter(captor.getValue());
+    }
+
+    @Test
+    @DisplayName("getVideosByUploaderId 作者本人不加 visibility 过滤（私密视频要出现在自己主页）")
+    void test_getVideosByUploaderId_owner_keepsPrivate() {
+        stubSelectPageEmpty();
+
+        videoService.getVideosByUploaderId(2L, 2L, 1, 20);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<LambdaQueryWrapper<Video>> captor = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(videoMapper).selectPage(any(Page.class), captor.capture());
+        LambdaQueryWrapper<Video> wrapper = captor.getValue();
+        wrapper.getTargetSql();
+        assertFalse(wrapper.getParamNameValuePairs().containsValue(Visibility.PUBLIC),
+                "作者本人主页不得过滤 PRIVATE，实际参数：" + wrapper.getParamNameValuePairs());
     }
 }

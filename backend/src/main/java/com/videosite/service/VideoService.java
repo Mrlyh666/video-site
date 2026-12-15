@@ -219,7 +219,9 @@ public class VideoService {
         LambdaQueryWrapper<Video> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(Video::getIsDeleted, 0)
                .eq(Video::getIsHidden, 0)
-               .eq(Video::getReviewStatus, ReviewStatus.APPROVED);
+               .eq(Video::getReviewStatus, ReviewStatus.APPROVED)
+               // ch29：私密视频不进任何公开列表（在既有公开谓词上叠加 visibility）
+               .eq(Video::getVisibility, Visibility.PUBLIC);
         if (tag != null && !tag.isBlank()) {
             // {0} 由 MyBatis-Plus 转成占位符参数，不做字符串拼接
             wrapper.apply("id IN (SELECT video_id FROM video_tags WHERE name = {0})", tag.trim());
@@ -541,7 +543,7 @@ public class VideoService {
             return searchVideos(keyword, pageNum, pageSize, "relevance");
         }
 
-        // 按融合顺序取当页记录（只保留仍可公开播放的视频）
+        // 按融合顺序取当页记录（只保留仍可公开播放的视频；ch29：私密视频同样在此拦截）
         int from = Math.max(0, (pageNum - 1) * pageSize);
         int to = Math.min(fused.size(), from + pageSize);
         List<Long> pageIds = from >= to ? List.of() : fused.subList(from, to);
@@ -555,7 +557,8 @@ public class VideoService {
             Video video = byId.get(id);
             if (video != null && Integer.valueOf(0).equals(video.getIsDeleted())
                     && Integer.valueOf(0).equals(video.getIsHidden())
-                    && ReviewStatus.isPublic(video.getReviewStatus())) {
+                    && ReviewStatus.isPublic(video.getReviewStatus())
+                    && Visibility.PUBLIC.equals(video.getVisibility())) {
                 ordered.add(video);
             }
         }
@@ -564,14 +567,15 @@ public class VideoService {
         return result;
     }
 
-    /** 搜索的基础条件：标题或描述 LIKE 匹配，且排除已删除、已下架视频。 */
+    /** 搜索的基础条件：标题或描述 LIKE 匹配，且排除已删除、已下架、私密视频。 */
     private LambdaQueryWrapper<Video> buildSearchWrapper(String escapedKeyword) {
         LambdaQueryWrapper<Video> wrapper = new LambdaQueryWrapper<>();
         // description 为 NULL 时 LIKE 返回 NULL，不会误判命中
         wrapper.and(w -> w.like(Video::getTitle, escapedKeyword).or().like(Video::getDescription, escapedKeyword))
                .eq(Video::getIsDeleted, 0)
                .eq(Video::getIsHidden, 0)
-               .eq(Video::getReviewStatus, ReviewStatus.APPROVED);
+               .eq(Video::getReviewStatus, ReviewStatus.APPROVED)
+               .eq(Video::getVisibility, Visibility.PUBLIC);
         return wrapper;
     }
 
@@ -598,6 +602,7 @@ public class VideoService {
         hotWrapper.eq(Video::getIsDeleted, 0)
                   .eq(Video::getIsHidden, 0)
                   .eq(Video::getReviewStatus, ReviewStatus.APPROVED)
+                  .eq(Video::getVisibility, Visibility.PUBLIC)
                   .orderByDesc(Video::getViews);
         videoMapper.selectPage(hotPage, hotWrapper);
 
@@ -607,6 +612,7 @@ public class VideoService {
         latestWrapper.eq(Video::getIsDeleted, 0)
                      .eq(Video::getIsHidden, 0)
                      .eq(Video::getReviewStatus, ReviewStatus.APPROVED)
+                     .eq(Video::getVisibility, Visibility.PUBLIC)
                      .orderByDesc(Video::getCreatedAt);
         videoMapper.selectPage(latestPage, latestWrapper);
 
@@ -693,8 +699,9 @@ public class VideoService {
     /**
      * 获取某上传者的视频列表。
      * <p>
-     * 作者本人查看自己的主页时会额外的待审核/已驳回/已下架视频一并返回（带状态标签）；
-     * 其他人只能看到审核通过且未下架的视频。
+     * 作者本人查看自己的主页时会额外的待审核/已驳回/已下架视频一并返回（带状态标签），
+     * PRIVATE 视频也只在这里对作者本人可见（ch29：私密视频要出现在自己的主页私密区）；
+     * 其他人只能看到审核通过、未下架且公开（visibility=PUBLIC）的视频。
      *
      * @param uploaderId 上传者 ID
      * @param viewerId   当前登录用户 ID，未登录传 null
@@ -714,6 +721,7 @@ public class VideoService {
         } else {
             wrapper.eq(Video::getIsHidden, 0)
                    .eq(Video::getReviewStatus, ReviewStatus.APPROVED)
+                   .eq(Video::getVisibility, Visibility.PUBLIC)
                    .orderByDesc(Video::getCreatedAt);
         }
         videoMapper.selectPage(page, wrapper);
