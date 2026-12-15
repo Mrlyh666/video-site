@@ -20,7 +20,13 @@ public class UploadMergeRequest {
 
     /**
      * ch27：合并时再次提交的标签（可空）。
-     * 为空时用 init 阶段存在 video_uploads.tags 里的那份——断点续传/刷新页面后仍能带上标签。
-     */
+    * 为空时用 init 阶段存在 video_uploads.tags 里的那份——断点续传/刷新页面后仍能带上标签。
+    */
     private java.util.List<String> tags;
+
+    /**
+     * ch29：合并时再次提交的可见性（可空）：PUBLIC 公开 / PRIVATE 仅作者可见。
+     * 为空时用 init 阶段存在 video_uploads.visibility 里的那份；非法值回落 PUBLIC，不报 400。
+     */
+    private String visibility;
 }

@@ -5,7 +5,9 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.videosite.common.ReviewStatus;
 import com.videosite.common.VideoDurationProbe;
+import com.videosite.common.Visibility;
 import com.videosite.dto.RecommendResponse;
 import com.videosite.dto.VideoDetailResponse;
 import com.videosite.dto.VideoListResponse;
@@ -136,7 +138,7 @@ class VideoServiceTest {
             return 1;
         }).when(videoMapper).insert(any(Video.class));
 
-        VideoUploadResponse response = videoService.finalizeVideo(mergedFile, "test.mp4", "Test Video", "A test video", 1L, null, null);
+        VideoUploadResponse response = videoService.finalizeVideo(mergedFile, "test.mp4", "Test Video", "A test video", 1L, null, null, null);
 
         assertNotNull(response.getVideoId());
         assertEquals(1L, response.getVideoId());
@@ -153,7 +155,7 @@ class VideoServiceTest {
         Files.write(mergedFile, "data".getBytes());
 
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
-                () -> videoService.finalizeVideo(mergedFile, "test.txt", "Test", "Desc", 1L, null, null));
+                () -> videoService.finalizeVideo(mergedFile, "test.txt", "Test", "Desc", 1L, null, null, null));
         assertEquals("不支持的视频格式", exception.getMessage());
     }
 
@@ -164,7 +166,7 @@ class VideoServiceTest {
         Files.write(mergedFile, "video-data-2048".getBytes());
         when(videoMapper.insert(any(Video.class))).thenReturn(1);
 
-        videoService.finalizeVideo(mergedFile, "myvideo.mov", "My Title", "My Description", 5L, null, null);
+        videoService.finalizeVideo(mergedFile, "myvideo.mov", "My Title", "My Description", 5L, null, null, null);
 
         ArgumentCaptor<Video> videoCaptor = ArgumentCaptor.forClass(Video.class);
         verify(videoMapper).insert(videoCaptor.capture());
@@ -179,6 +181,27 @@ class VideoServiceTest {
     }
 
     @Test
+    @DisplayName("finalizeVideo 设置 visibility=PRIVATE，reviewStatus 仍为 PENDING")
+    void test_finalizeVideo_setsVisibility() throws IOException {
+        Path mergedFile = tempDir.resolve("merged-private.mp4");
+        Files.write(mergedFile, "video-data".getBytes());
+        doAnswer(invocation -> {
+            Video v = invocation.getArgument(0);
+            v.setId(2L);
+            return 1;
+        }).when(videoMapper).insert(any(Video.class));
+
+        videoService.finalizeVideo(mergedFile, "private.mp4", "私密视频", "简介", 1L, null, null, Visibility.PRIVATE);
+
+        ArgumentCaptor<Video> videoCaptor = ArgumentCaptor.forClass(Video.class);
+        verify(videoMapper).insert(videoCaptor.capture());
+        Video video = videoCaptor.getValue();
+        assertEquals(Visibility.PRIVATE, video.getVisibility());
+        // 可见性与审核状态正交：上传一律 PENDING（禁改状态机）
+        assertEquals(ReviewStatus.PENDING, video.getReviewStatus());
+    }
+
+    @Test
     @DisplayName("finalizeVideo 插入后触发异步元数据生成")
     void test_finalizeVideo_triggersAsyncMetadata() throws IOException {
         Path mergedFile = tempDir.resolve("merged.mp4");
@@ -189,7 +212,7 @@ class VideoServiceTest {
             return 1;
         }).when(videoMapper).insert(any(Video.class));
 
-        videoService.finalizeVideo(mergedFile, "vid.mp4", "Title", "Desc", 1L, null, null);
+        videoService.finalizeVideo(mergedFile, "vid.mp4", "Title", "Desc", 1L, null, null, null);
 
         // 验证异步元数据生成被调用（带 videoId + 文件路径）
         verify(videoMetadataService).generateMetadata(eq(1L), any(Path.class));
@@ -212,7 +235,7 @@ class VideoServiceTest {
         // generateMetadata 抛异常（视频被删等）——上传不应受影响
         doThrow(new RuntimeException("video deleted")).when(videoMetadataService).generateMetadata(anyLong(), any(Path.class));
 
-        VideoUploadResponse response = videoService.finalizeVideo(mergedFile, "vid.mp4", "Title", "Desc", 1L, null, null);
+        VideoUploadResponse response = videoService.finalizeVideo(mergedFile, "vid.mp4", "Title", "Desc", 1L, null, null, null);
 
         assertNotNull(response.getVideoId());
         ArgumentCaptor<Video> videoCaptor = ArgumentCaptor.forClass(Video.class);
@@ -961,7 +984,7 @@ class VideoServiceTest {
         TransactionSynchronizationManager.initSynchronization();
         try {
             videoService.finalizeVideo(
-                    tempDir.resolve("merged-after-commit.mp4"), "test.mp4", "标题", "简介", 1L, null, null);
+                    tempDir.resolve("merged-after-commit.mp4"), "test.mp4", "标题", "简介", 1L, null, null, null);
 
             // 事务还没提交：不能已经触发 AI（否则回滚就白烧一次模型）
             verify(aiAuditService, never()).schedule(any());
@@ -983,7 +1006,7 @@ class VideoServiceTest {
         TransactionSynchronizationManager.initSynchronization();
         try {
             videoService.finalizeVideo(
-                    tempDir.resolve("merged-rollback.mp4"), "test.mp4", "标题", "简介", 1L, null, null);
+                    tempDir.resolve("merged-rollback.mp4"), "test.mp4", "标题", "简介", 1L, null, null, null);
 
             TransactionSynchronizationManager.getSynchronizations()
                     .forEach(sync -> sync.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK));
@@ -1000,7 +1023,7 @@ class VideoServiceTest {
         prepareFinalizeFile("merged-no-tx.mp4", 44L);
 
         videoService.finalizeVideo(
-                tempDir.resolve("merged-no-tx.mp4"), "test.mp4", "标题", "简介", 1L, null, null);
+                tempDir.resolve("merged-no-tx.mp4"), "test.mp4", "标题", "简介", 1L, null, null, null);
 
         verify(aiAuditService).schedule(44L);
     }
@@ -1077,7 +1100,7 @@ class VideoServiceTest {
         VideoService service = new VideoService(videoMapper, userMapper, collectionService, realMetadata,
                 tempDir.toString(), cacheManager, realAudit);
 
-        service.finalizeVideo(mergedFile, "test.mp4", "标题", "简介", 1L, null, null);
+        service.finalizeVideo(mergedFile, "test.mp4", "标题", "简介", 1L, null, null, null);
 
         // 顺序：先把时长写库，再拿库里的记录去调模型
         InOrder inOrder = inOrder(videoMapper, chatClient);
@@ -1102,7 +1125,7 @@ class VideoServiceTest {
 
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
                 () -> videoService.finalizeVideo(
-                        tempDir.resolve("merged-bad-collection.mp4"), "test.mp4", "标题", "简介", 1L, 9L, null));
+                        tempDir.resolve("merged-bad-collection.mp4"), "test.mp4", "标题", "简介", 1L, 9L, null, null));
 
         assertEquals("合集不存在或不属于该用户", e.getMessage());
         // 视频已插库但请求失败：AI 不能在抛错之前就烧掉一次模型调用

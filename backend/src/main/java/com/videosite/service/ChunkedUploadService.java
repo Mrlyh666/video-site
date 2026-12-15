@@ -1,6 +1,7 @@
 package com.videosite.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.videosite.common.Visibility;
 import com.videosite.dto.UploadInitRequest;
 import com.videosite.dto.UploadInitResponse;
 import com.videosite.dto.UploadMergeRequest;
@@ -127,6 +128,9 @@ public class ChunkedUploadService {
         upload.setDescription(request.getDescription());
         upload.setCollectionId(request.getCollectionId());
         upload.setTags(tagsToJson(request.getTags()));
+        // ch29：可见性暂存。缺省/非法一律显式回落 PUBLIC——video_uploads.visibility 无 DB 默认值，
+        // 依赖 MyBatis-Plus 省略该列会在 MySQL 严格模式下报 1364（列无默认值），必须显式写。
+        upload.setVisibility(resolveVisibility(request.getVisibility()));
         upload.setStatus("UPLOADING");
         videoUploadMapper.insert(upload);
 
@@ -231,9 +235,13 @@ public class ChunkedUploadService {
         if (tags.isEmpty()) {
             tags = null;
         }
+        // ch29：可见性与 tags 同生命周期，merge 时一次性消费——合并请求优先（合法值），
+        // 缺省回落 init 阶段暂存的那份；历史行/脏数据仍非法时回落 PUBLIC。
+        String visibility = resolveVisibility(
+                Visibility.isValid(request.getVisibility()) ? request.getVisibility() : upload.getVisibility());
         VideoUploadResponse response = videoService.finalizeVideo(
                 mergedTemp, upload.getFileName(), upload.getTitle(), upload.getDescription(),
-                userId, upload.getCollectionId(), tags);
+                userId, upload.getCollectionId(), tags, visibility);
 
         // 更新任务状态为 MERGED 并记录 videoId
         upload.setStatus("MERGED");
@@ -347,6 +355,13 @@ public class ChunkedUploadService {
      */
     private String tagsToJson(List<String> tags) {
         return tags == null ? null : String.join(",", tags);
+    }
+
+    /**
+     * 可见性白名单兜底：非法/缺省一律回落 PUBLIC（宽容缺省，不 400）。
+     */
+    private String resolveVisibility(String visibility) {
+        return Visibility.isValid(visibility) ? visibility : Visibility.PUBLIC;
     }
 
     /**

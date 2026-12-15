@@ -1,5 +1,6 @@
 package com.videosite.service;
 
+import com.videosite.common.Visibility;
 import com.videosite.dto.UploadInitRequest;
 import com.videosite.dto.UploadInitResponse;
 import com.videosite.dto.UploadMergeRequest;
@@ -163,6 +164,39 @@ class ChunkedUploadServiceTest {
         assertThrows(IllegalArgumentException.class, () -> service.init(req, 100L));
     }
 
+    @Test
+    @DisplayName("init 暂存 visibility：PRIVATE 原样写入，缺省/非法显式回落 PUBLIC")
+    void test_init_storesVisibility() {
+        // 3 次 init，每次各查 2 次（秒传 + 续传），均未命中
+        when(videoUploadMapper.selectOne(any())).thenReturn(null, null, null, null, null, null);
+        when(videoUploadMapper.insert(any(VideoUpload.class))).thenAnswer(inv -> {
+            VideoUpload u = inv.getArgument(0);
+            u.setId(1L);
+            return 1;
+        });
+
+        // PRIVATE：原样暂存
+        UploadInitRequest privateReq = buildRequest("md5-private", "test.mp4", 10L * 1024 * 1024, 2 * 1024 * 1024, 5);
+        privateReq.setVisibility(Visibility.PRIVATE);
+        service.init(privateReq, 100L);
+
+        // 缺省：显式回落 PUBLIC（video_uploads.visibility 无 DB 默认值，INSERT 必须带该列）
+        UploadInitRequest defaultReq = buildRequest("md5-default", "test.mp4", 10L * 1024 * 1024, 2 * 1024 * 1024, 5);
+        service.init(defaultReq, 100L);
+
+        // 非法值：回落 PUBLIC，不抛 400
+        UploadInitRequest invalidReq = buildRequest("md5-invalid", "test.mp4", 10L * 1024 * 1024, 2 * 1024 * 1024, 5);
+        invalidReq.setVisibility("NOT_A_VISIBILITY");
+        service.init(invalidReq, 100L);
+
+        ArgumentCaptor<VideoUpload> captor = ArgumentCaptor.forClass(VideoUpload.class);
+        verify(videoUploadMapper, times(3)).insert(captor.capture());
+        List<VideoUpload> inserted = captor.getAllValues();
+        assertEquals(Visibility.PRIVATE, inserted.get(0).getVisibility());
+        assertEquals(Visibility.PUBLIC, inserted.get(1).getVisibility());
+        assertEquals(Visibility.PUBLIC, inserted.get(2).getVisibility());
+    }
+
     // ===== uploadChunk =====
 
     @Test
@@ -262,7 +296,7 @@ class ChunkedUploadServiceTest {
         finalizeResp.setVideoId(777L);
         finalizeResp.setFilename("final.mp4");
         finalizeResp.setUrl("/videos/final.mp4");
-        when(videoService.finalizeVideo(any(Path.class), eq("test.mp4"), eq("测试视频"), eq("简介"), eq(100L), isNull(), isNull()))
+        when(videoService.finalizeVideo(any(Path.class), eq("test.mp4"), eq("测试视频"), eq("简介"), eq(100L), isNull(), isNull(), eq(Visibility.PUBLIC)))
                 .thenReturn(finalizeResp);
 
         UploadMergeRequest req = new UploadMergeRequest();
@@ -281,6 +315,45 @@ class ChunkedUploadServiceTest {
     }
 
     @Test
+    @DisplayName("merge 透传暂存的 visibility 给 finalizeVideo")
+    void test_merge_passesVisibilityToFinalize() throws Exception {
+        VideoUpload upload = buildUpload("uid", 100L, "abc", "UPLOADING", 1, null);
+        // init 阶段暂存的可见性
+        upload.setVisibility(Visibility.PRIVATE);
+        when(videoUploadMapper.selectOne(any())).thenReturn(upload);
+
+        // 预置全部分片（1 个）
+        Path chunkDir = chunkDirRoot.resolve("uid");
+        Files.createDirectories(chunkDir);
+        byte[] content = "part0".getBytes();
+        Files.write(chunkDir.resolve("0"), content);
+
+        java.security.MessageDigest md = java.security.MessageDigest.getInstance("MD5");
+        StringBuilder sb = new StringBuilder();
+        for (byte b : md.digest(content)) sb.append(String.format("%02x", b));
+        String correctMd5 = sb.toString();
+        upload.setFileMd5(correctMd5);
+
+        VideoUploadResponse finalizeResp = new VideoUploadResponse();
+        finalizeResp.setVideoId(778L);
+        when(videoService.finalizeVideo(any(Path.class), any(), any(), any(), anyLong(), any(), any(), any()))
+                .thenReturn(finalizeResp);
+
+        UploadMergeRequest req = new UploadMergeRequest();
+        req.setUploadId("uid");
+        req.setFileMd5(correctMd5);
+
+        VideoUploadResponse resp = service.merge(req, 100L);
+
+        assertEquals(778L, resp.getVideoId());
+        // init 暂存的 PRIVATE 透传给 finalizeVideo（第 8 参）
+        ArgumentCaptor<String> visibilityCaptor = ArgumentCaptor.forClass(String.class);
+        verify(videoService).finalizeVideo(any(Path.class), eq("test.mp4"), eq("测试视频"), eq("简介"),
+                eq(100L), isNull(), isNull(), visibilityCaptor.capture());
+        assertEquals(Visibility.PRIVATE, visibilityCaptor.getValue());
+    }
+
+    @Test
     @DisplayName("merge 拒绝分片不完整")
     void test_merge_rejectsIncompleteChunks() throws IOException {
         VideoUpload upload = buildUpload("uid", 100L, "abc", "UPLOADING", 3, null);
@@ -296,7 +369,7 @@ class ChunkedUploadServiceTest {
         req.setFileMd5("abc");
 
         assertThrows(IllegalArgumentException.class, () -> service.merge(req, 100L));
-        verify(videoService, never()).finalizeVideo(any(), any(), any(), any(), anyLong(), any(), isNull());
+        verify(videoService, never()).finalizeVideo(any(), any(), any(), any(), anyLong(), any(), isNull(), any());
     }
 
     @Test
@@ -310,7 +383,7 @@ class ChunkedUploadServiceTest {
         req.setFileMd5("different-md5");
 
         assertThrows(IllegalArgumentException.class, () -> service.merge(req, 100L));
-        verify(videoService, never()).finalizeVideo(any(), any(), any(), any(), anyLong(), any(), isNull());
+        verify(videoService, never()).finalizeVideo(any(), any(), any(), any(), anyLong(), any(), isNull(), any());
     }
 
     @Test
@@ -326,7 +399,7 @@ class ChunkedUploadServiceTest {
         VideoUploadResponse resp = service.merge(req, 100L);
 
         assertEquals(888L, resp.getVideoId());
-        verify(videoService, never()).finalizeVideo(any(), any(), any(), any(), anyLong(), any(), isNull());
+        verify(videoService, never()).finalizeVideo(any(), any(), any(), any(), anyLong(), any(), isNull(), any());
     }
 
     // ===== helper =====

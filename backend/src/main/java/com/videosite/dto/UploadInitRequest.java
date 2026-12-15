@@ -47,4 +47,10 @@ public class UploadInitRequest {
 
     /** 上传时选择的视频标签（可选，逗号分隔，服务端校验去重与上限） */
     private List<String> tags;
+
+    /**
+     * 视频可见性（ch29 私密视频，可选）：PUBLIC 公开 / PRIVATE 仅作者可见。
+     * 缺省或非法值由服务端回落 PUBLIC，不报 400（宽容缺省）。
+     */
+    private String visibility;
 }

@@ -3,6 +3,7 @@ package com.videosite.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.videosite.common.ReviewStatus;
+import com.videosite.common.Visibility;
 import com.videosite.dto.CollectionResponse;
 import com.videosite.dto.RecommendResponse;
 import com.videosite.dto.VideoDetailResponse;
@@ -105,6 +106,7 @@ public class VideoService {
      * @param uploaderId       上传者 ID
      * @param collectionId     所属合集 ID（可空）
      * @param tags             上传时选择的视频标签（可空，不传则不持久化标签）
+     * @param visibility       可见性：PUBLIC 公开 / PRIVATE 仅作者可见（ch29 私密视频，可空，非法/缺省回落 PUBLIC）
      * <p>
      * <b>标签持久化（ch27）</b>：放在 AI 审核调度之后、返回响应之前，best-effort——
      * 标签写入失败只记日志，绝不影响上传结果（与 AI 调度的降级思路一致）。
@@ -112,7 +114,7 @@ public class VideoService {
      * @throws IllegalArgumentException if 文件格式不支持
      * @throws IOException if 文件操作失败
      */
-    public VideoUploadResponse finalizeVideo(Path mergedFile, String originalFilename, String title, String description, Long uploaderId, Long collectionId, List<String> tags) throws IOException {
+    public VideoUploadResponse finalizeVideo(Path mergedFile, String originalFilename, String title, String description, Long uploaderId, Long collectionId, List<String> tags, String visibility) throws IOException {
         // 1. 校验文件类型
         if (originalFilename == null) {
             throw new IllegalArgumentException("文件名不能为空");
@@ -144,6 +146,8 @@ public class VideoService {
         video.setFileSize(Files.size(target));
         // 预审核：新上传的视频先进入待审核，管理员通过前不出现在任何公开列表
         video.setReviewStatus(ReviewStatus.PENDING);
+        // ch29：可见性落库（与审核状态正交，禁改状态机：reviewStatus 仍一律 PENDING）
+        video.setVisibility(Visibility.isValid(visibility) ? visibility : Visibility.PUBLIC);
         videoMapper.insert(video);
 
         // 4. 异步生成缩略图 + 时长（不阻塞上传响应，异常不影响上传结果）
