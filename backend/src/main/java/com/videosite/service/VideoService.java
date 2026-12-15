@@ -217,11 +217,8 @@ public class VideoService {
     public Page<VideoListResponse> getVideoList(int pageNum, int pageSize, String sortBy, String tag) {
         Page<Video> page = new Page<>(pageNum, pageSize);
         LambdaQueryWrapper<Video> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(Video::getIsDeleted, 0)
-               .eq(Video::getIsHidden, 0)
-               .eq(Video::getReviewStatus, ReviewStatus.APPROVED)
-               // ch29：私密视频不进任何公开列表（在既有公开谓词上叠加 visibility）
-               .eq(Video::getVisibility, Visibility.PUBLIC);
+        // ch29：私密视频不进任何公开列表（公开谓词统一见 applyPublicPredicate）
+        applyPublicPredicate(wrapper);
         if (tag != null && !tag.isBlank()) {
             // {0} 由 MyBatis-Plus 转成占位符参数，不做字符串拼接
             wrapper.apply("id IN (SELECT video_id FROM video_tags WHERE name = {0})", tag.trim());
@@ -416,10 +413,8 @@ public class VideoService {
         }
 
         // 两个方向都驱逐推荐缓存：变隐蔽要立刻从推荐消失，转公开要立刻进入推荐池
-        org.springframework.cache.Cache recCache = cacheManager.getCache("recommendations");
-        if (recCache != null) {
-            recCache.clear();
-        }
+        // 必须等提交后再清：提交前清掉，并发读会在窗口内用未提交数据回填缓存且不再被驱逐
+        evictRecommendationsCacheAfterCommit();
     }
 
     /**
@@ -571,11 +566,8 @@ public class VideoService {
     private LambdaQueryWrapper<Video> buildSearchWrapper(String escapedKeyword) {
         LambdaQueryWrapper<Video> wrapper = new LambdaQueryWrapper<>();
         // description 为 NULL 时 LIKE 返回 NULL，不会误判命中
-        wrapper.and(w -> w.like(Video::getTitle, escapedKeyword).or().like(Video::getDescription, escapedKeyword))
-               .eq(Video::getIsDeleted, 0)
-               .eq(Video::getIsHidden, 0)
-               .eq(Video::getReviewStatus, ReviewStatus.APPROVED)
-               .eq(Video::getVisibility, Visibility.PUBLIC);
+        wrapper.and(w -> w.like(Video::getTitle, escapedKeyword).or().like(Video::getDescription, escapedKeyword));
+        applyPublicPredicate(wrapper);
         return wrapper;
     }
 
@@ -599,21 +591,13 @@ public class VideoService {
         // 热门推荐：views DESC，取前 10
         Page<Video> hotPage = new Page<>(1, 10);
         LambdaQueryWrapper<Video> hotWrapper = new LambdaQueryWrapper<>();
-        hotWrapper.eq(Video::getIsDeleted, 0)
-                  .eq(Video::getIsHidden, 0)
-                  .eq(Video::getReviewStatus, ReviewStatus.APPROVED)
-                  .eq(Video::getVisibility, Visibility.PUBLIC)
-                  .orderByDesc(Video::getViews);
+        applyPublicPredicate(hotWrapper).orderByDesc(Video::getViews);
         videoMapper.selectPage(hotPage, hotWrapper);
 
         // 最新推荐：created_at DESC，取前 10
         Page<Video> latestPage = new Page<>(1, 10);
         LambdaQueryWrapper<Video> latestWrapper = new LambdaQueryWrapper<>();
-        latestWrapper.eq(Video::getIsDeleted, 0)
-                     .eq(Video::getIsHidden, 0)
-                     .eq(Video::getReviewStatus, ReviewStatus.APPROVED)
-                     .eq(Video::getVisibility, Visibility.PUBLIC)
-                     .orderByDesc(Video::getCreatedAt);
+        applyPublicPredicate(latestWrapper).orderByDesc(Video::getCreatedAt);
         videoMapper.selectPage(latestPage, latestWrapper);
 
         RecommendResponse response = new RecommendResponse();
@@ -721,10 +705,7 @@ public class VideoService {
             // 作者看全部状态
             wrapper.orderByDesc(Video::getCreatedAt);
         } else {
-            wrapper.eq(Video::getIsHidden, 0)
-                   .eq(Video::getReviewStatus, ReviewStatus.APPROVED)
-                   .eq(Video::getVisibility, Visibility.PUBLIC)
-                   .orderByDesc(Video::getCreatedAt);
+            applyPublicPredicate(wrapper).orderByDesc(Video::getCreatedAt);
         }
         videoMapper.selectPage(page, wrapper);
 
@@ -763,9 +744,44 @@ public class VideoService {
         videoMapper.deleteById(videoId);
 
         // 清除推荐缓存，使已撤下视频立即从推荐中消失
-        org.springframework.cache.Cache recCache = cacheManager.getCache("recommendations");
-        if (recCache != null) {
-            recCache.clear();
+        // deleteVideo 无事务，直接清（helper 内部会判断事务状态）
+        evictRecommendationsCacheAfterCommit();
+    }
+
+    /**
+     * 公开谓词（ch29 起含 visibility）：未删除 && 未下架 && 审核通过 && 公开。
+     * <p>
+     * 所有"游客可见"的列表/搜索/推荐路径都必须套这一层。新加公开路径时直接复用，
+     * 不要再手写四连 eq——改口径时五处一起变一处（VideoTagService 的跨表子查询
+     * 是裸 SQL 版本，语义与本方法一致，由各自测试钉住）。
+     */
+    private LambdaQueryWrapper<Video> applyPublicPredicate(LambdaQueryWrapper<Video> wrapper) {
+        return wrapper.eq(Video::getIsDeleted, 0)
+                .eq(Video::getIsHidden, 0)
+                .eq(Video::getReviewStatus, ReviewStatus.APPROVED)
+                .eq(Video::getVisibility, Visibility.PUBLIC);
+    }
+
+    /**
+     * 驱逐推荐缓存：有活动事务时注册 afterCommit 回调（提交前清缓存会被并发读用
+     * 未提交数据回填且不再驱逐），无事务（上传路径/单测）时立即清。
+     */
+    private void evictRecommendationsCacheAfterCommit() {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    org.springframework.cache.Cache recCache = cacheManager.getCache("recommendations");
+                    if (recCache != null) {
+                        recCache.clear();
+                    }
+                }
+            });
+        } else {
+            org.springframework.cache.Cache recCache = cacheManager.getCache("recommendations");
+            if (recCache != null) {
+                recCache.clear();
+            }
         }
     }
 
