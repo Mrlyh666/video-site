@@ -2,6 +2,7 @@ package com.videosite.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.videosite.common.ReviewStatus;
+import com.videosite.common.Visibility;
 import com.videosite.dto.CommentRequest;
 import com.videosite.dto.CommentResponse;
 import com.videosite.entity.Comment;
@@ -46,7 +47,8 @@ public class CommentService {
             throw new IllegalArgumentException("视频不存在");
         }
         if ((video.getIsHidden() != null && video.getIsHidden() == 1)
-                || !ReviewStatus.isPublic(video.getReviewStatus())) {
+                || !ReviewStatus.isPublic(video.getReviewStatus())
+                || Visibility.PRIVATE.equals(video.getVisibility())) {
             throw new IllegalArgumentException("视频已下架或未通过审核，无法评论");
         }
 

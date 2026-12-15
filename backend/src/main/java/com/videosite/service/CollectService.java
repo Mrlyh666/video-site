@@ -1,6 +1,8 @@
 package com.videosite.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.videosite.common.ReviewStatus;
+import com.videosite.common.Visibility;
 import com.videosite.dto.CollectGroupResponse;
 import com.videosite.dto.VideoListResponse;
 import com.videosite.entity.CollectGroup;
@@ -58,6 +60,16 @@ public class CollectService {
      */
     @Transactional
     public boolean toggleCollect(Long videoId, Long userId, Long groupId) {
+        // ch29 守卫：视频不存在（含 is_deleted=1，逻辑删除由 selectById 过滤）/已下架/
+        // 未过审/私密视频一律不可收藏——PRIVATE 即使审核通过也拒绝，作者本人同样不做例外
+        Video video = videoMapper.selectById(videoId);
+        if (video == null
+                || (video.getIsHidden() != null && video.getIsHidden() == 1)
+                || !ReviewStatus.isPublic(video.getReviewStatus())
+                || Visibility.PRIVATE.equals(video.getVisibility())) {
+            throw new IllegalArgumentException("视频不存在或已下架");
+        }
+
         // 1. 确定目标收藏夹：未指定时取第一个，没有则创建默认
         Long targetGroupId = groupId;
         if (targetGroupId == null) {
@@ -91,8 +103,7 @@ public class CollectService {
             collect.setCollectGroupId(targetGroupId);
             videoCollectMapper.insert(collect);
             // 通知视频上传者（第十三章：收藏通知）
-            Video video = videoMapper.selectById(videoId);
-            if (video != null && video.getUploaderId() != null) {
+            if (video.getUploaderId() != null) {
                 notificationService.createAndPush(video.getUploaderId(), userId, "collect", videoId, "收藏了你的视频");
             }
             return true; // 已收藏

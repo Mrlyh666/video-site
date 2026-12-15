@@ -119,6 +119,26 @@ class DanmakuServiceTest {
     }
 
     @Test
+    @DisplayName("sendDanmaku rejects danmaku on private video")
+    void test_sendDanmaku_privateVideo_rejected() {
+        DanmakuRequest request = new DanmakuRequest();
+        request.setVideoId(1L);
+        request.setContent("test");
+
+        // 审核通过但为私密视频：弹幕一律拒绝（作者本人也不例外）
+        Video video = new Video();
+        video.setId(1L);
+        video.setReviewStatus("APPROVED");
+        video.setVisibility("PRIVATE");
+        when(videoMapper.selectById(1L)).thenReturn(video);
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> danmakuService.sendDanmaku(request, 2L));
+        assertEquals("视频已下架或未通过审核，无法发送弹幕", exception.getMessage());
+        verify(danmakuMapper, never()).insert(any(Danmaku.class));
+    }
+
+    @Test
     @DisplayName("getDanmakuByVideo returns danmaku with user info (DB ORDER BY 由 wrapper 负责)")
     void test_getDanmakuByVideo_returnsWithUserInfo() {
         Danmaku d2 = new Danmaku();

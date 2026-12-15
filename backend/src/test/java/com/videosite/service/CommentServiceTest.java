@@ -175,6 +175,27 @@ class CommentServiceTest {
     }
 
     @Test
+    @DisplayName("addComment rejects comment on private video")
+    void test_addComment_privateVideo_rejected() {
+        CommentRequest request = new CommentRequest();
+        request.setVideoId(1L);
+        request.setContent("Test comment");
+
+        // 审核通过但为私密视频：评论一律拒绝（作者本人也不例外）
+        Video video = new Video();
+        video.setId(1L);
+        video.setUploaderId(9L);
+        video.setReviewStatus("APPROVED");
+        video.setVisibility("PRIVATE");
+        when(videoMapper.selectById(1L)).thenReturn(video);
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> commentService.addComment(request, 1L));
+        assertEquals("视频已下架或未通过审核，无法评论", exception.getMessage());
+        verify(commentMapper, never()).insert(any(Comment.class));
+    }
+
+    @Test
     @DisplayName("getCommentsByVideo returns comments with user info, ordered by time desc")
     void test_getCommentsByVideo_returnsComments() {
         Comment comment1 = new Comment();

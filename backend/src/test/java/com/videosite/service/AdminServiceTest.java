@@ -600,6 +600,64 @@ class AdminServiceTest {
                 .createAndPush(eq(3L), isNull(), eq("video_approved"), eq(10L), anyString());
     }
 
+    @Test
+    @DisplayName("审核通过通知: 私密视频使用私密文案（单个审批与批量审批两处）")
+    void test_approveNotification_privateVideo_usesPrivateCopy() {
+        // 单个审批（AdminService.approveVideo）
+        Video single = new Video();
+        single.setId(10L);
+        single.setTitle("私密视频A");
+        single.setUploaderId(3L);
+        single.setIsDeleted(0);
+        single.setReviewStatus("PENDING");
+        single.setVisibility("PRIVATE");
+        when(videoMapper.selectById(10L)).thenReturn(single);
+        when(videoMapper.update(isNull(), any(LambdaUpdateWrapper.class))).thenReturn(1);
+
+        adminService.approveVideo(10L, 1L);
+
+        ArgumentCaptor<String> singleCaptor = ArgumentCaptor.forClass(String.class);
+        verify(notificationService).createAndPush(eq(3L), isNull(), eq("video_approved"), eq(10L), singleCaptor.capture());
+        assertEquals("你上传的视频《私密视频A》已设为私密，可在我的主页管理", singleCaptor.getValue());
+
+        // 批量审批（AdminService.approveVideos）
+        Video batchVideo = new Video();
+        batchVideo.setId(20L);
+        batchVideo.setTitle("私密视频B");
+        batchVideo.setUploaderId(4L);
+        batchVideo.setIsDeleted(0);
+        batchVideo.setReviewStatus("PENDING");
+        batchVideo.setVisibility("PRIVATE");
+        when(videoMapper.selectBatchIds(any())).thenReturn(java.util.List.of(batchVideo));
+
+        assertEquals(1, adminService.approveVideos(java.util.List.of(20L), 1L));
+
+        ArgumentCaptor<String> batchCaptor = ArgumentCaptor.forClass(String.class);
+        verify(notificationService).createAndPush(eq(4L), isNull(), eq("video_approved"), eq(20L), batchCaptor.capture());
+        assertEquals("你上传的视频《私密视频B》已设为私密，可在我的主页管理", batchCaptor.getValue());
+    }
+
+    @Test
+    @DisplayName("审核通过通知: 公开视频使用公开文案")
+    void test_approveNotification_publicVideo_usesPublicCopy() {
+        Video video = new Video();
+        video.setId(10L);
+        video.setTitle("公开视频");
+        video.setUploaderId(3L);
+        video.setIsDeleted(0);
+        video.setReviewStatus("PENDING");
+        video.setVisibility("PUBLIC");
+
+        when(videoMapper.selectById(10L)).thenReturn(video);
+        when(videoMapper.update(isNull(), any(LambdaUpdateWrapper.class))).thenReturn(1);
+
+        adminService.approveVideo(10L, 1L);
+
+        ArgumentCaptor<String> contentCaptor = ArgumentCaptor.forClass(String.class);
+        verify(notificationService).createAndPush(eq(3L), isNull(), eq("video_approved"), eq(10L), contentCaptor.capture());
+        assertEquals("你上传的视频《公开视频》审核通过，已公开", contentCaptor.getValue());
+    }
+
     // ===== 审核通过/驳回后的向量化（第二十四章）=====
 
     @Mock

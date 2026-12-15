@@ -146,4 +146,23 @@ class LikeServiceTest {
 
         verify(notificationService, never()).createAndPush(any(), any(), any(), any(), any());
     }
+
+    @Test
+    @DisplayName("toggleLike rejects on private video")
+    void test_toggle_onPrivateVideo_rejected() {
+        // 审核通过但为私密视频：点赞一律拒绝（作者本人也不例外）
+        Video video = new Video();
+        video.setId(1L);
+        video.setUploaderId(2L);
+        video.setReviewStatus("APPROVED");
+        video.setVisibility("PRIVATE");
+        when(videoMapper.selectById(1L)).thenReturn(video);
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> likeService.toggleLike(1L, 2L));
+        assertEquals("视频不存在或已下架", exception.getMessage());
+        verify(videoLikeMapper, never()).insert(any(VideoLike.class));
+        verify(videoLikeMapper, never()).delete(any());
+        verify(notificationService, never()).createAndPush(any(), any(), any(), any(), any());
+    }
 }
