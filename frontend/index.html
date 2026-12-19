@@ -4,6 +4,54 @@
   <meta charset="UTF-8" />
   <link rel="icon" href="/favicon.ico" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <script>
+  /* 第29章：首屏防闪烁预置。同步内联执行（无 type / 无 defer），必须在样式与模块脚本之前跑完。
+     逻辑与 src/utils/appearanceAttrs.js 的 computeHtmlAttrs 一一对应：
+     枚举、默认值、"显式取值不跟随系统"这三条必须保持一致 —— 改这里必须同步改 src/utils/appearanceAttrs.js。
+     任何一步失败（localStorage 被禁用、存档损坏、matchMedia 不可用）都回退默认值并继续写属性，绝不抛错阻断渲染。 */
+  (function () {
+    var THEMES = ['light', 'dark', 'system'];
+    var ACCENTS = ['red', 'blue', 'pink', 'green', 'purple'];
+    var MOTIONS = ['system', 'on', 'off'];
+    var DENSITIES = ['comfortable', 'compact'];
+    var KEY = 'appearance-settings';
+
+    function isObj(v) { return typeof v === 'object' && v !== null && !Array.isArray(v); }
+    function pick(list, v, fallback) { return list.indexOf(v) !== -1 ? v : fallback; }
+    function media(query) {
+      try { return !!(window.matchMedia && window.matchMedia(query).matches); } catch (e) { return false; }
+    }
+
+    var s = {};
+    try {
+      var raw = window.localStorage.getItem(KEY);
+      if (raw) {
+        var parsed = JSON.parse(raw);
+        if (isObj(parsed)) s = parsed;
+      }
+    } catch (e) { s = {}; }
+
+    var layout = isObj(s.layout) ? s.layout : {};
+    var theme = pick(THEMES, s.theme, 'system');
+    var accent = pick(ACCENTS, s.accent, 'red');
+    var motion = pick(MOTIONS, s.reduceMotion, 'system');
+    var density = pick(DENSITIES, layout.density, 'comfortable');
+
+    /* 显式取值不跟随系统：只有 'system' 才读媒体查询 */
+    var dark = theme === 'dark' || (theme !== 'light' && media('(prefers-color-scheme: dark)'));
+    var reduce = motion === 'on' || (motion !== 'off' && media('(prefers-reduced-motion: reduce)'));
+
+    try {
+      var el = document.documentElement;
+      if (!el) return;
+      el.setAttribute('data-theme', dark ? 'dark' : 'light');
+      el.setAttribute('data-accent', accent);
+      el.setAttribute('data-density', density);
+      if (reduce) { el.setAttribute('data-motion', 'reduce'); } else { el.removeAttribute('data-motion'); }
+      if (dark) { el.classList.add('dark'); } else { el.classList.remove('dark'); }
+    } catch (e) { /* 写不上属性也不能阻断渲染 */ }
+  })();
+  </script>
   <title>视频网站</title>
 </head>
 <body>
