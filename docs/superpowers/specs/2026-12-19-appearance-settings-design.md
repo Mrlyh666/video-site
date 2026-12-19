@@ -1,7 +1,7 @@
 # 外观与偏好设置中心（ch29）设计稿
 
 日期：2026-12-19
-状态：待批准（已按 builder check 修订；字号缩放已定为不做）
+状态：待批准（已按 builder check 修订；字号缩放已定为不做；侧边栏默认状态已按用户决定纳入）
 
 ## 1. 意图与背景
 
@@ -22,7 +22,7 @@
 | `index.html` 没有任何主题预置脚本 | `frontend/index.html` | 首屏闪烁需要新增内联脚本 |
 | 播放偏好已有两个 composable，各自独立 localStorage key、每次调用各建一份状态 | `composables/useDanmakuSettings.js:18`、`composables/useVideoVolume.js:13` | 设置页可以直接写同一 key，不需要改播放器 |
 | `AppHeader.vue` 没有下拉菜单，头像直接跳个人主页 | `components/AppHeader.vue:70` | 设置入口要新增一个按钮 |
-| 登录/注册/后台走独立布局（不套 AppLayout） | `App.vue:16-18` | 设置页应放在 AppLayout 内；后台是否跟随主题见 §4.7 |
+| 登录/注册/后台走独立布局（不套 AppLayout） | `App.vue:16-18` | 设置页应放在 AppLayout 内；后台是否跟随主题见 §4.8 |
 
 ## 2. 目标 / 非目标 / 反目标
 
@@ -30,8 +30,8 @@
 1. 全站（含播放页评论区、管理后台）支持浅色 / 深色 / 跟随系统
 2. 主题色可切换（预设若干）
 3. 页面背景可自定义：纯色 / 渐变预设 / 本机图片，配模糊度与遮罩透明度
-4. 减少动效（弹幕滚动豁免，见 §4.6）
-5. 播放与布局偏好集中到同一页（默认弹幕、默认音量、卡片密度；侧边栏形态本轮不做，见 §7）
+4. 减少动效（弹幕滚动豁免，见 §4.7）
+5. 播放与布局偏好集中到同一页（默认弹幕、默认音量、侧边栏默认状态、卡片密度）
 6. 设置即时生效、刷新后保持；`/settings` 本身不要求登录（外观改坏时还能自救）
 
 **非目标**
@@ -75,7 +75,7 @@ DEFAULT_APPEARANCE = {
     dim: 0.55,            // 遮罩不透明度 0~0.9
     scope: 'all'          // 'all' | 'home'
   },
-  layout: { density: 'comfortable' }  // 'comfortable' | 'compact'
+  layout: { sidebar: 'auto', density: 'comfortable' }  // sidebar: 'auto'|'expanded'|'mini'；density: 'comfortable'|'compact'
 }
 ```
 
@@ -118,17 +118,44 @@ DEFAULT_APPEARANCE = {
 - `scope: 'home'` 时仅在 `/` 生效，其他路由退回纯色。
 - 背景层不拦截事件（`pointer-events: none`）；切换图片时释放旧 objectURL。
 
-### 4.5 主题色
+### 4.5 侧边栏默认状态与汉堡按钮
+
+现状（`AppLayout.vue:35-37`）是纯派生值，没有存储：
+
+```js
+const miniSidebar = computed(
+  () => !isMobile.value && (route.path === '/' || viewportWidth.value < 1024)
+)
+```
+
+三条约束（注释里写明了原因，不能推翻）：
+
+1. 移动端（<768）恒为完整栏——抽屉若在首页是图标版、搜索页是图文版，同一个抽屉会有两套样式。
+2. 768–1023 恒为迷你栏——240px 完整栏会把内容区压到只剩 1–2 列卡片。
+3. 首页默认迷你栏——完整栏会把 `Home.vue:430` 的 `minmax(280px, 1fr)` 网格从 4 列挤成 2 列。
+
+**做法（用户 2026-12-19 决定）**：`layout.sidebar` 取 `auto | expanded | mini`，`auto` 完全复刻现有派生规则（默认，保持现状不变）。
+
+- 生效范围：仅 `viewportWidth >= 1024` 的桌面端。移动端恒完整栏、768–1023 恒迷你栏，这两条**优先于偏好**（约束 1、2 不可推翻）。
+- `expanded` / `mini` 生效时**忽略 `route.path`**，即首页也可以是完整栏（约束 3 让位给用户显式偏好）。
+- **汉堡按钮改为真正的展开/收起**（桌面端）。现状 `toggleSidebar()`（`AppLayout.vue:65-71`）在非迷你态时是 `router.push('/')`——那是因为"首页是唯一迷你栏页面"，展开等价于回首页。有了偏好之后这个等价关系不成立，必须改成切换侧边栏形态。
+  - 切换只改当前会话的临时状态，**不写回 `appearance-settings`**；刷新后回到偏好值。
+  - 移动端行为不变：仍然是开/关抽屉。
+  - 临时状态要跨路由保持（现在 `miniSidebar` 是 computed，切路由会重算；改完后要 `ref` + `watch` 偏好变化时重置）。
+- 设置页改动 `layout.sidebar` 后立即生效（重置临时状态）。
+- 副作用（需在验收里确认）：`expanded` 下首页网格列数会减少；侧边栏宽度本身仍由 `--yt-sidebar-width` / `--yt-sidebar-mini-width`（`theme.css:36-37`）决定，不随偏好变。
+
+### 4.6 主题色
 
 `data-accent` 决定一组值，覆盖 `--yt-red` / `--yt-red-hover` / `--yt-red-light` 与 `--el-color-primary` 系列。
 写死的主题色一并替换：`#ff0000`（19 处）、`#fb7299`（3 处，B 站粉）、`#00aeec`（1 处）、`#065fd4` / `#3ea6ff`（链接蓝）。
 Logo SVG 里的 `fill="#FF0000"`（`AppHeader.vue:13`、`Login.vue:7`、`Register.vue:7`）改用 `currentColor` + CSS 变量。
 
-### 4.6 减少动效
+### 4.7 减少动效
 
 `reduceMotion: 'on' | 'off' | 'system'` → `html[data-motion="reduce"]`；CSS 里对该属性下关闭装饰性 transition/animation，**但必须豁免弹幕滚动**：`DanmakuLayer.vue:69` 用内联 `style.animationDuration` 驱动滚动，`DanmakuLayer.vue:94-99` 的移除靠 `setTimeout`；全局 `* { animation-duration: .001ms !important }` 会压过内联样式，弹幕会瞬间播完并停在屏外直到被移除。豁免选择器需比特异度 `*` 高（按 `.danmaku-layer` 及其子元素写规则，并让其 `animation-duration` 保持内联值）。同理 `Home.vue:483` 的 `shuffle-spin ... infinite` 属于装饰性加载动画，可以停。`system` 时跟随 `prefers-reduced-motion`。
 
-### 4.7 覆盖范围（全站）
+### 4.8 覆盖范围（全站）
 
 | 区域 | 处理 |
 |---|---|
@@ -137,10 +164,10 @@ Logo SVG 里的 `fill="#FF0000"`（`AppHeader.vue:13`、`Login.vue:7`、`Registe
 | 管理后台（`AdminLayout` + 5 个页面） | 侧栏本就深色，保持；内容区 `#f0f0f0`（`AdminLayout.vue:73`）与表格/弹窗适配 |
 | 共享组件 `VideoCard` / `AppSidebar` / `AppHeader` / `DanmakuLayer` | 全量适配 |
 
-### 4.8 设置页与入口
+### 4.9 设置页与入口
 
 - 新增路由 `/settings`（`router/index.js`），`meta.requiresAuth: false`（未登录也能改外观），渲染在 AppLayout 内。
-- 页面 `views/Settings.vue`：左侧分组导航（外观 / 背景 / 播放 / 布局），右侧表单；移动端改为顶部横向滚动 tabs。每个分组底部有"恢复默认"。分组里不出现字号缩放控件（§7）。
+- 页面 `views/Settings.vue`：左侧分组导航（外观 / 背景 / 播放 / 布局），右侧表单；移动端改为顶部横向滚动 tabs。每个分组底部有"恢复默认"。分组里不出现字号缩放控件（§7）。"布局"分组里侧边栏给三选一（自动 / 始终展开 / 始终收起），并注明窄窗口与移动端不受影响。
 - 入口：`AppHeader.vue` 右侧新增齿轮图标按钮（在通知铃铛旁），点击 `navigate('/settings')`。由于站点全站需登录（`router/index.js:136-150` 只放行 `meta.requiresAuth === false`），游客看不到 AppHeader，游客只能直接访问 `/settings` URL（该路由保留 `meta.requiresAuth: false`）；不在登录/注册页另加入口。
 - 设置页自身必须在两种主题下都可读（它是深色适配的验收样板）。
 
@@ -160,10 +187,10 @@ Logo SVG 里的 `fill="#FF0000"`（`AppHeader.vue:13`、`Login.vue:7`、`Registe
 4. 播放偏好：设置页改弹幕/音量 → 打开播放页生效；反过来在播放器里改音量 → 重开设置页显示新值（单一来源，无副本）。
 5. 失败路径：localStorage 被写坏、IndexedDB 不可用、超大图片（>20MB）各有明确提示或回退，不白屏。
 6. 移动端 430 宽：设置页可用、背景层正常、无横向溢出。
-7. 实测产生的背景图与设置数据在汇报前清理。
+7. 侧边栏：偏好三态在 1280 宽下逐一验证（`auto` 与改动前一致 / `expanded` 首页完整栏 / `mini` 搜索页图标栏）；汉堡按钮能展开收起且不跳路由、刷新后回到偏好值；768–1023 与 <768 下偏好不生效（仍分别是迷你栏、抽屉）；切换路由时形态不被重置。
+8. 实测产生的背景图与设置数据在汇报前清理。
 
 ## 7. 本轮不做（明确排除）
 
-- **侧边栏默认形态偏好**（展开/收起）：现状是派生值而非存储值（`AppLayout.vue:35-37`：`!isMobile && (route.path === '/' || viewportWidth < 1024)`，注释说明首页用 240px 侧栏会把网格挤成两列），移动端又固定走抽屉。要加"用户偏好"就得回答"首页是否允许强制展开""移动端是否豁免""汉堡按钮是否还能临时收起"三件事，改的是 AppLayout/AppSidebar 的布局逻辑而不是一个默认值。收益低、风险高，留到以后单独做。
 - **字号缩放**（用户 2026-12-19 决定不做）。全部 182 处 `font-size` 是 px、无 rem，改根字号无效，只能用 `html { zoom }`；而 zoom 会连 `vh` 派生的布局一起缩放，这些布局是承重的：`AppSidebar.vue:164,208` 与 `Messages.vue:511` 的 `height: calc(100vh - var(--yt-header-height))`、`AdminLayout.vue:86` 的 `100vh`、`AppLayout.vue:99,138` 的 `min-height/calc`，以及固定定位元素（`Home.vue:449` 悬浮按钮、`AppLayout.vue:120,135` 移动端抽屉与遮罩、`VideoPlayer.vue:1741` 全屏弹幕条）。放大后侧栏与消息面板会比视口更高而出现内部滚动条，固定元素偏离锚点，430px 窄屏"无横向溢出"的验收有风险。模型里不留 `fontScale` 字段，设置页也不出现该控件。需要放大时用浏览器自带缩放。
 - **播放自动下一集**：播放器没有任何"下一个"逻辑（`VideoPlayer.vue` 无 next 处理，仅有 `PLAYBACK_RATES` :1188-1192），合集页也只是详情页。这个开关现在会是死开关，做成真功能等于新增播放器连播，属于另一件事。
