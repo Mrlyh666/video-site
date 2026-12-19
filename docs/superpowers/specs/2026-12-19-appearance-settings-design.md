@@ -1,7 +1,7 @@
 # 外观与偏好设置中心（ch29）设计稿
 
 日期：2026-12-19
-状态：待批准（修订于 builder check 之后）
+状态：待批准（已按 builder check 修订；字号缩放已定为不做）
 
 ## 1. 意图与背景
 
@@ -18,11 +18,11 @@
 | `VideoPlayer.vue:1331` 用了 `var(--yt-hover-bg, #f2f2f2)`，该变量在 theme.css 里并不存在 | `views/VideoPlayer.vue` | 新变量集里要补 `--yt-hover-bg`，不能留着靠 fallback |
 | `AppLayout.vue` 背景写死 `#f9f9f9` | `components/AppLayout.vue` | 背景图功能必须先改这里 |
 | Element Plus 2.14.7 自带 `theme-chalk/dark/css-vars.css`，选择器是 `html.dark` | `node_modules/element-plus/theme-chalk/dark/css-vars.css` | 深色下 Element 组件可直接复用官方变量，无需自己写 |
-| 没有任何 rem/em 字号，182 处 `font-size` 全是 px，根字号是浏览器默认 16px | 全部 `*.vue` | 字号缩放不能靠改根字号（详见 §4.6） |
+| 没有任何 rem/em 字号，182 处 `font-size` 全是 px | 全部 `*.vue` | 字号缩放本轮不做（见 §7）；也说明不必为它引入 rem 改造 |
 | `index.html` 没有任何主题预置脚本 | `frontend/index.html` | 首屏闪烁需要新增内联脚本 |
 | 播放偏好已有两个 composable，各自独立 localStorage key、每次调用各建一份状态 | `composables/useDanmakuSettings.js:18`、`composables/useVideoVolume.js:13` | 设置页可以直接写同一 key，不需要改播放器 |
 | `AppHeader.vue` 没有下拉菜单，头像直接跳个人主页 | `components/AppHeader.vue:70` | 设置入口要新增一个按钮 |
-| 登录/注册/后台走独立布局（不套 AppLayout） | `App.vue:16-18` | 设置页应放在 AppLayout 内；后台是否跟随主题见 §4.8 |
+| 登录/注册/后台走独立布局（不套 AppLayout） | `App.vue:16-18` | 设置页应放在 AppLayout 内；后台是否跟随主题见 §4.7 |
 
 ## 2. 目标 / 非目标 / 反目标
 
@@ -30,7 +30,7 @@
 1. 全站（含播放页评论区、管理后台）支持浅色 / 深色 / 跟随系统
 2. 主题色可切换（预设若干）
 3. 页面背景可自定义：纯色 / 渐变预设 / 本机图片，配模糊度与遮罩透明度
-4. 字号缩放、减少动效
+4. 减少动效（弹幕滚动豁免，见 §4.6）
 5. 播放与布局偏好集中到同一页（默认弹幕、默认音量、卡片密度；侧边栏形态本轮不做，见 §7）
 6. 设置即时生效、刷新后保持；`/settings` 本身不要求登录（外观改坏时还能自救）
 
@@ -65,7 +65,6 @@
 DEFAULT_APPEARANCE = {
   theme: 'system',        // 'light' | 'dark' | 'system'
   accent: 'red',          // 'red' | 'blue' | 'pink' | 'green' | 'purple'
-  fontScale: 1,           // 0.9 | 1 | 1.1 | 1.2
   reduceMotion: 'system', // 'system' | 'on' | 'off'
   background: {
     type: 'none',         // 'none' | 'solid' | 'gradient' | 'image'
@@ -125,17 +124,11 @@ DEFAULT_APPEARANCE = {
 写死的主题色一并替换：`#ff0000`（19 处）、`#fb7299`（3 处，B 站粉）、`#00aeec`（1 处）、`#065fd4` / `#3ea6ff`（链接蓝）。
 Logo SVG 里的 `fill="#FF0000"`（`AppHeader.vue:13`、`Login.vue:7`、`Register.vue:7`）改用 `currentColor` + CSS 变量。
 
-### 4.6 字号缩放
-
-全部字号是 px、无 rem，改根字号无效。取 `html { zoom: var(--yt-font-scale) }`（Chrome/Safari/Edge 长期支持，Firefox 126+ 支持）。
-代价：整体布局随之缩放（等同浏览器缩放），侧边栏宽度、间距会一起变。
-这是我的取舍：相比把 182 处 px 改成 calc 变量，zoom 改动面小且行为可预期。若用户不接受"连布局一起缩放"，此功能可单独砍掉，不影响其他部分。
-
-### 4.7 减少动效
+### 4.6 减少动效
 
 `reduceMotion: 'on' | 'off' | 'system'` → `html[data-motion="reduce"]`；CSS 里对该属性下关闭装饰性 transition/animation，**但必须豁免弹幕滚动**：`DanmakuLayer.vue:69` 用内联 `style.animationDuration` 驱动滚动，`DanmakuLayer.vue:94-99` 的移除靠 `setTimeout`；全局 `* { animation-duration: .001ms !important }` 会压过内联样式，弹幕会瞬间播完并停在屏外直到被移除。豁免选择器需比特异度 `*` 高（按 `.danmaku-layer` 及其子元素写规则，并让其 `animation-duration` 保持内联值）。同理 `Home.vue:483` 的 `shuffle-spin ... infinite` 属于装饰性加载动画，可以停。`system` 时跟随 `prefers-reduced-motion`。
 
-### 4.8 覆盖范围（全站）
+### 4.7 覆盖范围（全站）
 
 | 区域 | 处理 |
 |---|---|
@@ -144,10 +137,10 @@ Logo SVG 里的 `fill="#FF0000"`（`AppHeader.vue:13`、`Login.vue:7`、`Registe
 | 管理后台（`AdminLayout` + 5 个页面） | 侧栏本就深色，保持；内容区 `#f0f0f0`（`AdminLayout.vue:73`）与表格/弹窗适配 |
 | 共享组件 `VideoCard` / `AppSidebar` / `AppHeader` / `DanmakuLayer` | 全量适配 |
 
-### 4.9 设置页与入口
+### 4.8 设置页与入口
 
 - 新增路由 `/settings`（`router/index.js`），`meta.requiresAuth: false`（未登录也能改外观），渲染在 AppLayout 内。
-- 页面 `views/Settings.vue`：左侧分组导航（外观 / 背景 / 播放 / 布局），右侧表单；移动端改为顶部横向滚动 tabs。每个分组底部有"恢复默认"。
+- 页面 `views/Settings.vue`：左侧分组导航（外观 / 背景 / 播放 / 布局），右侧表单；移动端改为顶部横向滚动 tabs。每个分组底部有"恢复默认"。分组里不出现字号缩放控件（§7）。
 - 入口：`AppHeader.vue` 右侧新增齿轮图标按钮（在通知铃铛旁），点击 `navigate('/settings')`。由于站点全站需登录（`router/index.js:136-150` 只放行 `meta.requiresAuth === false`），游客看不到 AppHeader，游客只能直接访问 `/settings` URL（该路由保留 `meta.requiresAuth: false`）；不在登录/注册页另加入口。
 - 设置页自身必须在两种主题下都可读（它是深色适配的验收样板）。
 
@@ -172,8 +165,5 @@ Logo SVG 里的 `fill="#FF0000"`（`AppHeader.vue:13`、`Login.vue:7`、`Registe
 ## 7. 本轮不做（明确排除）
 
 - **侧边栏默认形态偏好**（展开/收起）：现状是派生值而非存储值（`AppLayout.vue:35-37`：`!isMobile && (route.path === '/' || viewportWidth < 1024)`，注释说明首页用 240px 侧栏会把网格挤成两列），移动端又固定走抽屉。要加"用户偏好"就得回答"首页是否允许强制展开""移动端是否豁免""汉堡按钮是否还能临时收起"三件事，改的是 AppLayout/AppSidebar 的布局逻辑而不是一个默认值。收益低、风险高，留到以后单独做。
+- **字号缩放**（用户 2026-12-19 决定不做）。全部 182 处 `font-size` 是 px、无 rem，改根字号无效，只能用 `html { zoom }`；而 zoom 会连 `vh` 派生的布局一起缩放，这些布局是承重的：`AppSidebar.vue:164,208` 与 `Messages.vue:511` 的 `height: calc(100vh - var(--yt-header-height))`、`AdminLayout.vue:86` 的 `100vh`、`AppLayout.vue:99,138` 的 `min-height/calc`，以及固定定位元素（`Home.vue:449` 悬浮按钮、`AppLayout.vue:120,135` 移动端抽屉与遮罩、`VideoPlayer.vue:1741` 全屏弹幕条）。放大后侧栏与消息面板会比视口更高而出现内部滚动条，固定元素偏离锚点，430px 窄屏"无横向溢出"的验收有风险。模型里不留 `fontScale` 字段，设置页也不出现该控件。需要放大时用浏览器自带缩放。
 - **播放自动下一集**：播放器没有任何"下一个"逻辑（`VideoPlayer.vue` 无 next 处理，仅有 `PLAYBACK_RATES` :1188-1192），合集页也只是详情页。这个开关现在会是死开关，做成真功能等于新增播放器连播，属于另一件事。
-
-## 8. 待用户拍板
-
-- **字号缩放是否保留**（§4.6）。`html { zoom }` 会连 `vh` 派生的布局一起缩放，而这些布局是承重的：`AppSidebar.vue:164,208` 与 `Messages.vue:511` 的 `height: calc(100vh - var(--yt-header-height))`、`AdminLayout.vue:86` 的 `100vh`、`AppLayout.vue:99,138` 的 `min-height/calc`，以及固定定位元素（`Home.vue:449` 悬浮按钮、`AppLayout.vue:120,135` 移动端抽屉与遮罩、`VideoPlayer.vue:1741` 全屏弹幕条）。放大到 1.1/1.2 时侧栏与消息面板会比视口更高而出现内部滚动条，固定元素会偏离锚点，430px 窄屏"无横向溢出"的验收也有风险。三个选项：保留并接受变形 / 把范围收窄到安全值 / 本轮砍掉。其余部分不依赖它。
