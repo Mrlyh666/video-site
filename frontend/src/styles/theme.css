@@ -39,6 +39,16 @@
   --yt-dark-text: #ffffff;
   --yt-dark-text-secondary: #aaaaaa;
   --yt-player-bg: #000000;
+  /* 页头（深色区域）控件专用的长尾值：取值等于原字面量，只在 :root 定义、
+     不写进深色块——这些是深色区域变量，不参与主题切换，保证浅色零变化。 */
+  --yt-dark-input-bg: #121212;
+  --yt-dark-btn-bg: #303030;
+  --yt-dark-btn-hover: #3a3a3a;
+  --yt-dark-placeholder: #888888;
+  --yt-dark-avatar-bg: #c0c4cc;
+  --yt-dark-pill-bg: #ffffff;
+  --yt-dark-pill-text: #0f0f0f;
+  --yt-dark-pill-hover: #e5e5e5;
 
   /* 状态色（浅色值取自现有字面量，替换成变量后不变像素） */
   /* 例外：--yt-status-success-border 目前没有任何 .vue 用到，没有可对齐的字面量，

@@ -49,6 +49,10 @@ const DARK_REGION_VARS = [
   '--yt-text-on-dark-secondary',
   '--yt-border-dark'
 ]
+/** 整组 `--yt-dark-*` 前缀都是深色区域变量（含页头控件长尾值），不要求在深色块里取值 */
+function isDarkRegionVar(name) {
+  return DARK_REGION_VARS.includes(name) || name.startsWith('--yt-dark-')
+}
 
 /** 非颜色变量：尺寸 / 圆角 / 字体 / 网格密度，深色下不变 */
 const NON_COLOR_VARS = [
@@ -208,7 +212,7 @@ describe('theme.css 变量契约', () => {
 
   it('.vue 用到的每个颜色变量在深色下都有取值', () => {
     const missing = [...usedVars.keys()]
-      .filter((n) => !DARK_REGION_VARS.includes(n) && !NON_COLOR_VARS.includes(n))
+      .filter((n) => !isDarkRegionVar(n) && !NON_COLOR_VARS.includes(n))
       .filter((n) => !darkCoverage.has(n))
       .sort()
     expect(missing).toEqual([])
@@ -216,7 +220,7 @@ describe('theme.css 变量契约', () => {
 
   it(':root 里每个颜色变量在深色下都有取值（白名单除外）', () => {
     const missing = [...rootVars]
-      .filter((n) => !DARK_REGION_VARS.includes(n) && !NON_COLOR_VARS.includes(n))
+      .filter((n) => !isDarkRegionVar(n) && !NON_COLOR_VARS.includes(n))
       .filter((n) => !darkCoverage.has(n))
       .sort()
     expect(missing).toEqual([])

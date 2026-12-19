@@ -97,7 +97,7 @@ onUnmounted(() => {
 <style scoped>
 .yt-layout {
   min-height: 100vh;
-  background: #f9f9f9;
+  background: var(--yt-bg-page);
 }
 .yt-layout-body {
   display: flex;

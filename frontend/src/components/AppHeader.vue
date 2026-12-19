@@ -10,8 +10,8 @@
       <!-- YouTube Logo -->
       <div class="yt-logo" @click="$emit('navigate', '/')">
         <svg class="logo-icon" width="28" height="20" viewBox="0 0 28 20" fill="none">
-          <rect width="28" height="20" rx="5" fill="#FF0000"/>
-          <path d="M11 6L18 10L11 14V6z" fill="#fff"/>
+          <rect width="28" height="20" rx="5" fill="currentColor"/>
+          <path d="M11 6L18 10L11 14V6z" style="fill: var(--yt-dark-text)"/>
         </svg>
         <span class="logo-text">视频站</span>
       </div>
@@ -159,7 +159,7 @@ function handleLogout() {
   top: 0;
   z-index: 100;
   height: var(--yt-header-height, 56px);
-  background: #0f0f0f;
+  background: var(--yt-dark-bg);
   display: flex;
   align-items: center;
   padding: 0 16px;
@@ -182,9 +182,10 @@ function handleLogout() {
 }
 .logo-icon {
   flex-shrink: 0;
+  color: var(--yt-red);
 }
 .logo-text {
-  color: #fff;
+  color: var(--yt-dark-text);
   font-size: 20px;
   font-weight: 700;
   letter-spacing: -1px;
@@ -194,7 +195,7 @@ function handleLogout() {
 .yt-icon-btn {
   background: none;
   border: none;
-  color: #fff;
+  color: var(--yt-dark-text);
   width: 40px;
   height: 40px;
   border-radius: 50%;
@@ -210,7 +211,7 @@ function handleLogout() {
 .yt-icon-btn:focus-visible,
 .yt-text-btn:focus-visible,
 .yt-pill-btn:focus-visible {
-  outline: 2px solid #3ea6ff;
+  outline: 2px solid var(--yt-focus-ring);
   outline-offset: 2px;
 }
 
@@ -239,29 +240,29 @@ function handleLogout() {
   min-width: 0; /* input 默认按 size=20 字符算最小宽度，不置 0 则无法压缩 */
   height: 40px;
   padding: 0 16px 0 16px;
-  border: 1px solid #303030;
+  border: 1px solid var(--yt-dark-border);
   border-right: none;
   border-radius: 40px 0 0 40px;
-  background: #121212;
-  color: #fff;
+  background: var(--yt-dark-input-bg);
+  color: var(--yt-dark-text);
   font-size: 16px;
   outline: none;
   transition: border-color 0.2s;
 }
 .yt-search-input:focus {
-  border-color: #3ea6ff;
+  border-color: var(--yt-focus-ring);
   box-shadow: 0 0 0 2px rgba(62, 166, 255, 0.35); /* 键盘聚焦时也能看见焦点 */
 }
 .yt-search-input::placeholder {
-  color: #888;
+  color: var(--yt-dark-placeholder);
 }
 .yt-search-btn {
   width: 64px;
   height: 40px;
-  border: 1px solid #303030;
+  border: 1px solid var(--yt-dark-border);
   border-radius: 0 40px 40px 0;
-  background: #303030;
-  color: #fff;
+  background: var(--yt-dark-btn-bg);
+  color: var(--yt-dark-text);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -269,7 +270,7 @@ function handleLogout() {
   transition: background 0.2s;
 }
 .yt-search-btn:hover {
-  background: #3a3a3a;
+  background: var(--yt-dark-btn-hover);
 }
 
 /* 右侧操作区 */
@@ -302,7 +303,7 @@ function handleLogout() {
 .yt-avatar {
   cursor: pointer;
   border-radius: 50%;
-  background-color: #C0C4CC;
+  background-color: var(--yt-dark-avatar-bg);
   flex-shrink: 0;
 }
 .yt-avatar:hover {
@@ -319,7 +320,7 @@ function handleLogout() {
 .yt-text-btn {
   background: none;
   border: none;
-  color: #fff;
+  color: var(--yt-dark-text);
   font-size: 14px;
   cursor: pointer;
   padding: 8px 12px;
@@ -332,8 +333,8 @@ function handleLogout() {
 
 /* 胶囊按钮（注册） */
 .yt-pill-btn {
-  background: #fff;
-  color: #0f0f0f;
+  background: var(--yt-dark-pill-bg);
+  color: var(--yt-dark-pill-text);
   border: none;
   font-size: 14px;
   font-weight: 500;
@@ -343,7 +344,7 @@ function handleLogout() {
   transition: background 0.2s;
 }
 .yt-pill-btn:hover {
-  background: #e5e5e5;
+  background: var(--yt-dark-pill-hover);
 }
 
 /* 响应式 */
@@ -410,7 +411,7 @@ function handleLogout() {
     gap: 4px;
     margin: 0;
     max-width: none;
-    background: #0f0f0f;
+    background: var(--yt-dark-bg);
     justify-content: center;
   }
   .header-center.is-expanded .search-toggle {

@@ -158,7 +158,7 @@ function handleLogout() {
 .yt-sidebar-mini {
   width: var(--yt-sidebar-mini-width, 72px);
   flex-shrink: 0;
-  background: #fff;
+  background: var(--yt-bg-surface);
   position: sticky;
   top: var(--yt-header-height, 56px);
   height: calc(100vh - var(--yt-header-height, 56px));
@@ -180,17 +180,17 @@ function handleLogout() {
   justify-content: center;
   padding: 16px 0;
   cursor: pointer;
-  color: #606060;
+  color: var(--yt-text-secondary);
   text-decoration: none;
   transition: background 0.2s;
   border-radius: 10px;
   margin: 0 4px;
 }
 .mini-item:hover {
-  background: #f2f2f2;
+  background: var(--yt-bg-surface-hover);
 }
 .mini-item.active {
-  background: #e5e5e5;
+  background: var(--yt-border);
 }
 .mini-label {
   font-size: 10px;
@@ -202,7 +202,7 @@ function handleLogout() {
 .yt-sidebar-full {
   width: var(--yt-sidebar-width, 240px);
   flex-shrink: 0;
-  background: #fff;
+  background: var(--yt-bg-surface);
   position: sticky;
   top: var(--yt-header-height, 56px);
   height: calc(100vh - var(--yt-header-height, 56px));
@@ -220,7 +220,7 @@ function handleLogout() {
 .nav-section-title {
   font-size: 16px;
   font-weight: 500;
-  color: #606060;
+  color: var(--yt-text-secondary);
   padding: 8px 12px;
 }
 .nav-item {
@@ -229,17 +229,17 @@ function handleLogout() {
   gap: 24px;
   padding: 10px 12px;
   cursor: pointer;
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
   text-decoration: none;
   border-radius: 10px;
   transition: background 0.2s;
   font-size: 14px;
 }
 .nav-item:hover {
-  background: #f2f2f2;
+  background: var(--yt-bg-surface-hover);
 }
 .nav-item.active {
-  background: #e5e5e5;
+  background: var(--yt-border);
   font-weight: 500;
 }
 .nav-label {
@@ -253,7 +253,7 @@ function handleLogout() {
   flex-shrink: 0;
   margin-top: auto;
   padding: 12px;
-  border-top: 1px solid #e5e5e5;
+  border-top: 1px solid var(--yt-border);
 }
 .user-info {
   display: flex;
@@ -263,18 +263,18 @@ function handleLogout() {
   padding: 8px;
   border-radius: 8px;
   transition: background 0.2s;
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
   text-decoration: none;
 }
 .user-info:hover {
-  background: #f2f2f2;
+  background: var(--yt-bg-surface-hover);
 }
 .sidebar-avatar {
   flex-shrink: 0;
 }
 .user-name {
   font-size: 14px;
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -289,14 +289,14 @@ function handleLogout() {
   border: none;
   background: none;
   border-radius: 10px;
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
   font-size: 14px;
   font-family: inherit;
   cursor: pointer;
   transition: background 0.2s;
 }
 .logout-item:hover {
-  background: #f2f2f2;
+  background: var(--yt-bg-surface-hover);
 }
 
 /* 键盘焦点可见 */
@@ -304,7 +304,7 @@ function handleLogout() {
 .nav-item:focus-visible,
 .user-info:focus-visible,
 .logout-item:focus-visible {
-  outline: 2px solid #3ea6ff;
+  outline: 2px solid var(--yt-focus-ring);
   outline-offset: -2px;
 }
 
@@ -319,7 +319,7 @@ function handleLogout() {
     width: 6px;
   }
   .yt-sidebar-full .sidebar-nav::-webkit-scrollbar-thumb {
-    background: #ccc;
+    background: #ccc; /* theme-keep: decor */
     border-radius: 3px;
   }
 }
