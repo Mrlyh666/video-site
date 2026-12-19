@@ -51,20 +51,22 @@ function isFiniteNumber(v) {
 }
 
 /**
- * 模糊半径夹到 0~24 的整数。
+ * 模糊半径夹到 0~24 的整数；非有限数值（非 number / NaN / Infinity）按默认值处理。
  * @param {number} v
  * @returns {number}
  */
 export function clampBlur(v) {
+  if (!isFiniteNumber(v)) return DEFAULT_APPEARANCE.background.blur
   return Math.round(Math.max(0, Math.min(24, v)))
 }
 
 /**
- * 遮罩不透明度夹到 0~0.9。
+ * 遮罩不透明度夹到 0~0.9；非有限数值（非 number / NaN / Infinity）按默认值处理。
  * @param {number} v
  * @returns {number}
  */
 export function clampDim(v) {
+  if (!isFiniteNumber(v)) return DEFAULT_APPEARANCE.background.dim
   return Math.max(0, Math.min(0.9, v))
 }
 
@@ -77,14 +79,52 @@ export function isHexColor(v) {
   return typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v)
 }
 
-/** 枚举字段：命中白名单则保留，否则回退默认 */
-function pickEnum(raw, list, fallback) {
-  return list.includes(raw) ? raw : fallback
+/** `normalizeField` 的"非法值"哨兵：与任何合法取值都不相等 */
+export const INVALID_FIELD = Symbol('invalid-field')
+
+/**
+ * 校验并归一化单个字段（点号路径）。
+ * `sanitize` 与 `useAppearance().update` 共用这一份规则：新增字段只改这里一处，
+ * 否则两套白名单漂移时 `update` 只会静默返回 false。
+ * @param {string} path 如 `'theme'`、`'background.blur'`
+ * @param {*} value
+ * @returns {*} 归一化后的值；路径未知或取值非法时返回 `INVALID_FIELD`
+ */
+export function normalizeField(path, value) {
+  switch (path) {
+    case 'theme':
+      return THEMES.includes(value) ? value : INVALID_FIELD
+    case 'accent':
+      return ACCENTS.includes(value) ? value : INVALID_FIELD
+    case 'reduceMotion':
+      return REDUCE_MOTION_MODES.includes(value) ? value : INVALID_FIELD
+    case 'background.type':
+      return BG_TYPES.includes(value) ? value : INVALID_FIELD
+    case 'background.solid':
+      return isHexColor(value) ? value : INVALID_FIELD
+    case 'background.gradient':
+      return GRADIENTS.includes(value) ? value : INVALID_FIELD
+    case 'background.imageId':
+      return value === null || (typeof value === 'string' && value) ? value : INVALID_FIELD
+    case 'background.blur':
+      return isFiniteNumber(value) ? clampBlur(value) : INVALID_FIELD
+    case 'background.dim':
+      return isFiniteNumber(value) ? clampDim(value) : INVALID_FIELD
+    case 'background.scope':
+      return BG_SCOPES.includes(value) ? value : INVALID_FIELD
+    case 'layout.sidebar':
+      return SIDEBAR_MODES.includes(value) ? value : INVALID_FIELD
+    case 'layout.density':
+      return DENSITIES.includes(value) ? value : INVALID_FIELD
+    default:
+      return INVALID_FIELD
+  }
 }
 
-/** 数值字段：有限数值则夹取，否则回退默认 */
-function pickClamped(raw, clamp, fallback) {
-  return isFiniteNumber(raw) ? clamp(raw) : fallback
+/** 单字段：命中 `normalizeField` 规则则保留归一值，否则回退默认 */
+function pickField(path, raw, fallback) {
+  const v = normalizeField(path, raw)
+  return v === INVALID_FIELD ? fallback : v
 }
 
 /**
@@ -100,21 +140,21 @@ export function sanitize(raw) {
   const layout = isPlainObject(src.layout) ? src.layout : {}
 
   return {
-    theme: pickEnum(src.theme, THEMES, DEFAULT_APPEARANCE.theme),
-    accent: pickEnum(src.accent, ACCENTS, DEFAULT_APPEARANCE.accent),
-    reduceMotion: pickEnum(src.reduceMotion, REDUCE_MOTION_MODES, DEFAULT_APPEARANCE.reduceMotion),
+    theme: pickField('theme', src.theme, DEFAULT_APPEARANCE.theme),
+    accent: pickField('accent', src.accent, DEFAULT_APPEARANCE.accent),
+    reduceMotion: pickField('reduceMotion', src.reduceMotion, DEFAULT_APPEARANCE.reduceMotion),
     background: {
-      type: pickEnum(bg.type, BG_TYPES, DEFAULT_BG.type),
-      solid: isHexColor(bg.solid) ? bg.solid : DEFAULT_BG.solid,
-      gradient: pickEnum(bg.gradient, GRADIENTS, DEFAULT_BG.gradient),
-      imageId: typeof bg.imageId === 'string' && bg.imageId ? bg.imageId : DEFAULT_BG.imageId,
-      blur: pickClamped(bg.blur, clampBlur, DEFAULT_BG.blur),
-      dim: pickClamped(bg.dim, clampDim, DEFAULT_BG.dim),
-      scope: pickEnum(bg.scope, BG_SCOPES, DEFAULT_BG.scope)
+      type: pickField('background.type', bg.type, DEFAULT_BG.type),
+      solid: pickField('background.solid', bg.solid, DEFAULT_BG.solid),
+      gradient: pickField('background.gradient', bg.gradient, DEFAULT_BG.gradient),
+      imageId: pickField('background.imageId', bg.imageId, DEFAULT_BG.imageId),
+      blur: pickField('background.blur', bg.blur, DEFAULT_BG.blur),
+      dim: pickField('background.dim', bg.dim, DEFAULT_BG.dim),
+      scope: pickField('background.scope', bg.scope, DEFAULT_BG.scope)
     },
     layout: {
-      sidebar: pickEnum(layout.sidebar, SIDEBAR_MODES, DEFAULT_LAYOUT.sidebar),
-      density: pickEnum(layout.density, DENSITIES, DEFAULT_LAYOUT.density)
+      sidebar: pickField('layout.sidebar', layout.sidebar, DEFAULT_LAYOUT.sidebar),
+      density: pickField('layout.density', layout.density, DEFAULT_LAYOUT.density)
     }
   }
 }
@@ -137,8 +177,8 @@ export function computeHtmlAttrs(settings, { prefersDark = false, prefersReduced
   return {
     'data-theme': dark ? 'dark' : 'light',
     dark,
-    'data-accent': pickEnum(s.accent, ACCENTS, DEFAULT_APPEARANCE.accent),
+    'data-accent': pickField('accent', s.accent, DEFAULT_APPEARANCE.accent),
     'data-motion': reduce ? 'reduce' : null,
-    'data-density': pickEnum(layout.density, DENSITIES, DEFAULT_LAYOUT.density)
+    'data-density': pickField('layout.density', layout.density, DEFAULT_LAYOUT.density)
   }
 }

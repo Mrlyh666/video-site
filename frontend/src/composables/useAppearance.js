@@ -8,20 +8,11 @@
 import { ref } from 'vue'
 import {
   APPEARANCE_STORAGE_KEY,
-  THEMES,
-  ACCENTS,
-  REDUCE_MOTION_MODES,
-  BG_TYPES,
-  GRADIENTS,
-  BG_SCOPES,
-  SIDEBAR_MODES,
-  DENSITIES,
   DEFAULT_APPEARANCE,
   sanitize,
   computeHtmlAttrs,
-  clampBlur,
-  clampDim,
-  isHexColor
+  normalizeField,
+  INVALID_FIELD
 } from '../utils/appearanceAttrs'
 
 const DARK_QUERY = '(prefers-color-scheme: dark)'
@@ -59,6 +50,21 @@ function queryMedia(query) {
 const mqlDark = queryMedia(DARK_QUERY)
 const mqlMotion = queryMedia(MOTION_QUERY)
 
+/**
+ * 挂系统偏好监听。老 Safari（<14）只有 `addListener`，可选链会让它们静默不跟随系统，
+ * 这里显式降级。`queryMedia` 返回 null（环境没有 matchMedia）时无事可做。
+ * @param {MediaQueryList|null} mql
+ * @param {() => void} cb
+ */
+function listenMedia(mql, cb) {
+  if (!mql) return
+  if (typeof mql.addEventListener === 'function') {
+    mql.addEventListener('change', cb)
+  } else if (typeof mql.addListener === 'function') {
+    mql.addListener(cb)
+  }
+}
+
 /** 模块级单例状态 */
 const settings = ref(sanitize(readRaw()))
 
@@ -81,55 +87,16 @@ function apply() {
   el.classList.toggle('dark', attrs.dark)
 }
 
-/** `normalize` 的"非法值"哨兵：与任何合法取值都不相等 */
-const INVALID = Symbol('invalid')
-
-/**
- * 校验并归一化一次 `update` 的写入值。
- * @param {string} path 点号路径
- * @param {*} value 新值
- * @returns {*} 归一化后的值；非法时返回 `INVALID`
- */
-function normalize(path, value) {
-  switch (path) {
-    case 'theme':
-      return THEMES.includes(value) ? value : INVALID
-    case 'accent':
-      return ACCENTS.includes(value) ? value : INVALID
-    case 'reduceMotion':
-      return REDUCE_MOTION_MODES.includes(value) ? value : INVALID
-    case 'background.type':
-      return BG_TYPES.includes(value) ? value : INVALID
-    case 'background.solid':
-      return isHexColor(value) ? value : INVALID
-    case 'background.gradient':
-      return GRADIENTS.includes(value) ? value : INVALID
-    case 'background.imageId':
-      return value === null || (typeof value === 'string' && value) ? value : INVALID
-    case 'background.blur':
-      return typeof value === 'number' && Number.isFinite(value) ? clampBlur(value) : INVALID
-    case 'background.dim':
-      return typeof value === 'number' && Number.isFinite(value) ? clampDim(value) : INVALID
-    case 'background.scope':
-      return BG_SCOPES.includes(value) ? value : INVALID
-    case 'layout.sidebar':
-      return SIDEBAR_MODES.includes(value) ? value : INVALID
-    case 'layout.density':
-      return DENSITIES.includes(value) ? value : INVALID
-    default:
-      return INVALID
-  }
-}
-
 /**
  * 更新单个字段（点号路径）。非法值不写入并返回 false。
+ * 校验规则与 `sanitize` 共用 `normalizeField`（单一来源，避免两套白名单漂移）。
  * @param {string} path 如 `'theme'`、`'background.blur'`
  * @param {*} value
  * @returns {boolean} 是否写入成功
  */
 function update(path, value) {
-  const v = normalize(path, value)
-  if (v === INVALID) return false
+  const v = normalizeField(path, value)
+  if (v === INVALID_FIELD) return false
 
   const [group, key] = path.split('.')
   if (key === undefined) {
@@ -194,8 +161,8 @@ export function initAppearance() {
   if (initialized) return
   initialized = true
   const onChange = () => apply()
-  mqlDark?.addEventListener?.('change', onChange)
-  mqlMotion?.addEventListener?.('change', onChange)
+  listenMedia(mqlDark, onChange)
+  listenMedia(mqlMotion, onChange)
 }
 
 /**

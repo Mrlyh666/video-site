@@ -12,6 +12,8 @@ import {
   DEFAULT_APPEARANCE,
   sanitize,
   computeHtmlAttrs,
+  normalizeField,
+  INVALID_FIELD,
   clampBlur,
   clampDim,
   isHexColor
@@ -138,6 +140,62 @@ describe('clampBlur / clampDim / isHexColor', () => {
     expect(isHexColor('f9f9f9')).toBe(false)
     expect(isHexColor('#gggggg')).toBe(false)
     expect(isHexColor(null)).toBe(false)
+  })
+
+  it('clampBlur / clampDim 遇到非有限数值按默认值处理，不返回 NaN', () => {
+    expect(clampBlur('abc')).toBe(8)
+    expect(clampBlur(NaN)).toBe(8)
+    expect(clampBlur(undefined)).toBe(8)
+    expect(clampBlur(null)).toBe(8)
+    expect(clampBlur(Infinity)).toBe(8)
+    expect(clampDim('abc')).toBe(0.55)
+    expect(clampDim(NaN)).toBe(0.55)
+    expect(clampDim(undefined)).toBe(0.55)
+    expect(clampDim(null)).toBe(0.55)
+    expect(clampDim(Infinity)).toBe(0.55)
+  })
+})
+
+describe('normalizeField（sanitize 与 update 共用的单一校验来源）', () => {
+  it('合法值返回归一化后的值', () => {
+    expect(normalizeField('theme', 'dark')).toBe('dark')
+    expect(normalizeField('accent', 'blue')).toBe('blue')
+    expect(normalizeField('background.solid', '#123456')).toBe('#123456')
+    expect(normalizeField('background.imageId', null)).toBe(null)
+    expect(normalizeField('background.imageId', 'id-1')).toBe('id-1')
+    expect(normalizeField('background.blur', 30)).toBe(24)
+    expect(normalizeField('background.dim', 2)).toBe(0.9)
+  })
+
+  it('非法值与未知路径返回 INVALID_FIELD', () => {
+    expect(normalizeField('theme', 'purple')).toBe(INVALID_FIELD)
+    expect(normalizeField('accent', 5)).toBe(INVALID_FIELD)
+    expect(normalizeField('background.solid', 'red')).toBe(INVALID_FIELD)
+    expect(normalizeField('background.blur', 'abc')).toBe(INVALID_FIELD)
+    expect(normalizeField('background.dim', null)).toBe(INVALID_FIELD)
+    expect(normalizeField('background.imageId', 42)).toBe(INVALID_FIELD)
+    expect(normalizeField('layout.sidebar', 'wide')).toBe(INVALID_FIELD)
+    expect(normalizeField('nope', 1)).toBe(INVALID_FIELD)
+  })
+
+  it('DEFAULT_APPEARANCE 的每个叶子路径都被 normalizeField 覆盖（防两套白名单漂移）', () => {
+    const leafPaths = (obj, prefix = '') =>
+      Object.entries(obj).flatMap(([k, v]) => {
+        const path = prefix ? `${prefix}.${k}` : k
+        return v && typeof v === 'object' && !Array.isArray(v) ? leafPaths(v, path) : [path]
+      })
+
+    const paths = leafPaths(DEFAULT_APPEARANCE)
+    expect(paths).toEqual([
+      'theme', 'accent', 'reduceMotion',
+      'background.type', 'background.solid', 'background.gradient',
+      'background.imageId', 'background.blur', 'background.dim', 'background.scope',
+      'layout.sidebar', 'layout.density'
+    ])
+    for (const path of paths) {
+      const fallback = path.split('.').reduce((o, k) => o[k], DEFAULT_APPEARANCE)
+      expect(normalizeField(path, fallback)).not.toBe(INVALID_FIELD)
+    }
   })
 })
 

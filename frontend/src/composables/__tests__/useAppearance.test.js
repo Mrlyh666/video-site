@@ -222,26 +222,28 @@ describe('useAppearance reset / resetGroup', () => {
 })
 
 describe('useAppearance apply', () => {
+  // 直接改 settings.value 再调 apply()：不借 update()（它内部已经调过 apply），
+  // 否则导出的 apply 换成空函数这些断言照样通过。
   it('写入 data-theme / data-accent / data-density / data-motion，深色加 class dark', async () => {
     const { useAppearance } = await loadModule()
-    const { update, apply } = useAppearance()
+    const { settings, apply } = useAppearance()
     const el = document.documentElement
 
-    update('theme', 'dark')
+    settings.value.theme = 'dark'
     apply()
     expect(el.getAttribute('data-theme')).toBe('dark')
     expect(el.classList.contains('dark')).toBe(true)
 
-    update('accent', 'purple')
-    update('layout.density', 'compact')
-    update('reduceMotion', 'on')
+    settings.value.accent = 'purple'
+    settings.value.layout.density = 'compact'
+    settings.value.reduceMotion = 'on'
     apply()
     expect(el.getAttribute('data-accent')).toBe('purple')
     expect(el.getAttribute('data-density')).toBe('compact')
     expect(el.getAttribute('data-motion')).toBe('reduce')
 
-    update('theme', 'light')
-    update('reduceMotion', 'off')
+    settings.value.theme = 'light'
+    settings.value.reduceMotion = 'off'
     apply()
     expect(el.getAttribute('data-theme')).toBe('light')
     expect(el.classList.contains('dark')).toBe(false)
@@ -277,6 +279,58 @@ describe('useAppearance initAppearance', () => {
     expect(mediaListeners.dark.length).toBe(1)
     expect(mediaListeners.motion.length).toBe(1)
   })
+
+  it('Review Focus 2: reduceMotion=system 时跟随系统，显式 off 后不再跟随', async () => {
+    const { useAppearance, initAppearance } = await loadModule()
+    const { update } = useAppearance()
+    const el = document.documentElement
+
+    initAppearance()
+    expect(mediaListeners.motion.length).toBe(1)
+    expect(el.hasAttribute('data-motion')).toBe(false)
+
+    mediaState.prefersReducedMotion = true
+    mediaListeners.motion.forEach(cb => cb({ matches: true }))
+    expect(el.getAttribute('data-motion')).toBe('reduce')
+
+    update('reduceMotion', 'off')
+    mediaListeners.motion.forEach(cb => cb({ matches: true }))
+    expect(el.hasAttribute('data-motion')).toBe(false)
+  })
+
+  it('只有 addListener 的老环境（Safari <14）也能跟随系统', async () => {
+    const legacyListeners = { dark: [], motion: [] }
+    globalThis.matchMedia = vi.fn(query => {
+      const isDark = query.includes('dark')
+      const key = isDark ? 'dark' : 'motion'
+      return {
+        media: query,
+        get matches() {
+          return isDark ? mediaState.prefersDark : mediaState.prefersReducedMotion
+        },
+        addListener: vi.fn(cb => legacyListeners[key].push(cb)),
+        removeListener: vi.fn()
+      }
+    })
+    try {
+      const { initAppearance } = await loadModule()
+      const el = document.documentElement
+
+      initAppearance()
+      expect(legacyListeners.dark.length).toBe(1)
+      expect(legacyListeners.motion.length).toBe(1)
+
+      mediaState.prefersDark = true
+      legacyListeners.dark.forEach(cb => cb({ matches: true }))
+      expect(el.getAttribute('data-theme')).toBe('dark')
+
+      mediaState.prefersReducedMotion = true
+      legacyListeners.motion.forEach(cb => cb({ matches: true }))
+      expect(el.getAttribute('data-motion')).toBe('reduce')
+    } finally {
+      globalThis.matchMedia = makeMatchMedia()
+    }
+  })
 })
 
 describe('useAppearance 背景图清理', () => {
@@ -310,11 +364,20 @@ describe('useAppearance 存储不可用', () => {
     })
     const { useAppearance } = await loadModule()
     const { settings, update, apply } = useAppearance()
+    const el = document.documentElement
+
     expect(() => update('theme', 'dark')).not.toThrow()
     expect(settings.value.theme).toBe('dark')
+    expect(storage.has('appearance-settings')).toBe(false)
+
+    // 清掉 update 内部 apply() 写下的属性，再只靠 apply() 重新写回，
+    // 这样断言依赖的是被测函数本身，而不是 update 的副作用。
+    resetHtml()
+    expect(el.hasAttribute('data-theme')).toBe(false)
+    settings.value.theme = 'dark'
     apply()
-    expect(document.documentElement.getAttribute('data-theme')).toBe('dark')
-    expect(document.documentElement.classList.contains('dark')).toBe(true)
+    expect(el.getAttribute('data-theme')).toBe('dark')
+    expect(el.classList.contains('dark')).toBe(true)
     expect(storage.has('appearance-settings')).toBe(false)
   })
 })
