@@ -1,0 +1,320 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { DEFAULT_APPEARANCE } from '../../utils/appearanceAttrs'
+
+// localStorage mock（照抄 useDanmakuSettings.test.js:3-11 的写法）
+const storage = new Map()
+const localStorageMock = {
+  getItem: vi.fn(key => storage.get(key) ?? null),
+  setItem: vi.fn((key, val) => storage.set(key, val)),
+  removeItem: vi.fn(key => storage.delete(key)),
+  clear: vi.fn(() => storage.clear())
+}
+globalThis.localStorage = localStorageMock
+
+// matchMedia 假实现：matches 读可变状态，addEventListener 的回调存下来供手动触发
+const mediaState = { prefersDark: false, prefersReducedMotion: false }
+const mediaListeners = { dark: [], motion: [] }
+function makeMatchMedia() {
+  return vi.fn(query => {
+    const isDark = query.includes('dark')
+    const key = isDark ? 'dark' : 'motion'
+    return {
+      media: query,
+      get matches() {
+        return isDark ? mediaState.prefersDark : mediaState.prefersReducedMotion
+      },
+      addEventListener: vi.fn((type, cb) => {
+        if (type === 'change') mediaListeners[key].push(cb)
+      }),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+      onchange: null
+    }
+  })
+}
+globalThis.matchMedia = makeMatchMedia()
+
+/** 模块级单例：每个用例都要重置模块再动态 import，否则状态会串 */
+async function loadModule() {
+  vi.resetModules()
+  return await import('../useAppearance')
+}
+
+function resetHtml() {
+  const el = document.documentElement
+  el.removeAttribute('data-theme')
+  el.removeAttribute('data-accent')
+  el.removeAttribute('data-motion')
+  el.removeAttribute('data-density')
+  el.classList.remove('dark')
+}
+
+beforeEach(() => {
+  storage.clear()
+  mediaState.prefersDark = false
+  mediaState.prefersReducedMotion = false
+  mediaListeners.dark.length = 0
+  mediaListeners.motion.length = 0
+  localStorageMock.setItem.mockImplementation((key, val) => storage.set(key, val))
+  localStorageMock.getItem.mockImplementation(key => storage.get(key) ?? null)
+  resetHtml()
+})
+
+describe('useAppearance 读取存档', () => {
+  it('无存档时等于默认值', async () => {
+    const { useAppearance } = await loadModule()
+    const { settings } = useAppearance()
+    expect(settings.value).toEqual(DEFAULT_APPEARANCE)
+  })
+
+  it('有存档时加载存档', async () => {
+    storage.set('appearance-settings', JSON.stringify({
+      theme: 'dark', accent: 'blue', reduceMotion: 'on',
+      background: { type: 'solid', solid: '#123456', blur: 12 },
+      layout: { sidebar: 'mini', density: 'compact' }
+    }))
+    const { useAppearance } = await loadModule()
+    const { settings } = useAppearance()
+    expect(settings.value.theme).toBe('dark')
+    expect(settings.value.accent).toBe('blue')
+    expect(settings.value.reduceMotion).toBe('on')
+    expect(settings.value.background.type).toBe('solid')
+    expect(settings.value.background.solid).toBe('#123456')
+    expect(settings.value.background.blur).toBe(12)
+    expect(settings.value.layout.sidebar).toBe('mini')
+    expect(settings.value.layout.density).toBe('compact')
+  })
+
+  it('存档坏 JSON 时回退默认且不抛', async () => {
+    storage.set('appearance-settings', 'not-json{')
+    const { useAppearance } = await loadModule()
+    const { settings } = useAppearance()
+    expect(settings.value).toEqual(DEFAULT_APPEARANCE)
+  })
+
+  it('存档字段非法时逐字段回退默认', async () => {
+    storage.set('appearance-settings', JSON.stringify({ theme: 'purple', background: { blur: 'abc' } }))
+    const { useAppearance } = await loadModule()
+    const { settings } = useAppearance()
+    expect(settings.value.theme).toBe('system')
+    expect(settings.value.background.blur).toBe(8)
+  })
+})
+
+describe('useAppearance update', () => {
+  it('合法值返回 true 并持久化', async () => {
+    const { useAppearance } = await loadModule()
+    const { update } = useAppearance()
+    expect(update('theme', 'dark')).toBe(true)
+    expect(JSON.parse(storage.get('appearance-settings')).theme).toBe('dark')
+  })
+
+  it('非法值返回 false 且存档不变', async () => {
+    const { useAppearance } = await loadModule()
+    const { settings, update } = useAppearance()
+    expect(update('theme', 'dark')).toBe(true)
+    const saved = storage.get('appearance-settings')
+    expect(update('theme', 'purple')).toBe(false)
+    expect(settings.value.theme).toBe('dark')
+    expect(storage.get('appearance-settings')).toBe(saved)
+  })
+
+  it('其余非法值同样不写入', async () => {
+    const { useAppearance } = await loadModule()
+    const { settings, update } = useAppearance()
+    expect(update('accent', 'cyan')).toBe(false)
+    expect(update('reduceMotion', 1)).toBe(false)
+    expect(update('background.solid', 'red')).toBe(false)
+    expect(update('background.blur', 'abc')).toBe(false)
+    expect(update('background.dim', null)).toBe(false)
+    expect(update('background.imageId', 42)).toBe(false)
+    expect(update('layout.sidebar', 'wide')).toBe(false)
+    expect(update('nope', 1)).toBe(false)
+    expect(settings.value).toEqual(DEFAULT_APPEARANCE)
+    expect(storage.has('appearance-settings')).toBe(false)
+  })
+
+  it('点号路径写入子树，数值字段夹取', async () => {
+    const { useAppearance } = await loadModule()
+    const { settings, update } = useAppearance()
+    expect(update('background.blur', 30)).toBe(true)
+    expect(settings.value.background.blur).toBe(24)
+    expect(update('background.dim', 2)).toBe(true)
+    expect(settings.value.background.dim).toBe(0.9)
+    expect(update('layout.sidebar', 'mini')).toBe(true)
+    expect(settings.value.layout.sidebar).toBe('mini')
+    const saved = JSON.parse(storage.get('appearance-settings'))
+    expect(saved.background.blur).toBe(24)
+    expect(saved.layout.sidebar).toBe('mini')
+  })
+
+  it('imageId 接受字符串与 null', async () => {
+    const { useAppearance } = await loadModule()
+    const { settings, update } = useAppearance()
+    expect(update('background.imageId', 'id-1')).toBe(true)
+    expect(settings.value.background.imageId).toBe('id-1')
+    expect(update('background.imageId', null)).toBe(true)
+    expect(settings.value.background.imageId).toBe(null)
+  })
+})
+
+describe('useAppearance 单例', () => {
+  it('两次调用返回同一个 settings ref', async () => {
+    const { useAppearance } = await loadModule()
+    const a = useAppearance()
+    const b = useAppearance()
+    expect(a.settings).toBe(b.settings)
+    a.update('accent', 'pink')
+    expect(b.settings.value.accent).toBe('pink')
+  })
+})
+
+describe('useAppearance reset / resetGroup', () => {
+  it('reset 恢复默认并持久化', async () => {
+    const { useAppearance } = await loadModule()
+    const { settings, update, reset } = useAppearance()
+    update('theme', 'dark')
+    update('background.blur', 20)
+    update('layout.density', 'compact')
+    reset()
+    expect(settings.value).toEqual(DEFAULT_APPEARANCE)
+    expect(JSON.parse(storage.get('appearance-settings'))).toEqual(DEFAULT_APPEARANCE)
+  })
+
+  it('resetGroup("background") 只重置 background 子树', async () => {
+    const { useAppearance } = await loadModule()
+    const { settings, update, resetGroup } = useAppearance()
+    update('theme', 'dark')
+    update('background.type', 'solid')
+    update('background.blur', 20)
+    update('layout.density', 'compact')
+    expect(resetGroup('background')).toBe(true)
+    expect(settings.value.background).toEqual(DEFAULT_APPEARANCE.background)
+    expect(settings.value.theme).toBe('dark')
+    expect(settings.value.layout.density).toBe('compact')
+  })
+
+  it('resetGroup("appearance") / ("layout") 只动各自字段', async () => {
+    const { useAppearance } = await loadModule()
+    const { settings, update, resetGroup } = useAppearance()
+    update('theme', 'dark')
+    update('accent', 'green')
+    update('background.type', 'solid')
+    update('layout.sidebar', 'mini')
+    expect(resetGroup('appearance')).toBe(true)
+    expect(settings.value.theme).toBe('system')
+    expect(settings.value.accent).toBe('red')
+    expect(settings.value.background.type).toBe('solid')
+    expect(resetGroup('layout')).toBe(true)
+    expect(settings.value.layout).toEqual(DEFAULT_APPEARANCE.layout)
+    expect(settings.value.background.type).toBe('solid')
+  })
+
+  it('未知分组返回 false 且不改设置', async () => {
+    const { useAppearance } = await loadModule()
+    const { settings, update, resetGroup } = useAppearance()
+    update('theme', 'dark')
+    expect(resetGroup('nope')).toBe(false)
+    expect(settings.value.theme).toBe('dark')
+  })
+})
+
+describe('useAppearance apply', () => {
+  it('写入 data-theme / data-accent / data-density / data-motion，深色加 class dark', async () => {
+    const { useAppearance } = await loadModule()
+    const { update, apply } = useAppearance()
+    const el = document.documentElement
+
+    update('theme', 'dark')
+    apply()
+    expect(el.getAttribute('data-theme')).toBe('dark')
+    expect(el.classList.contains('dark')).toBe(true)
+
+    update('accent', 'purple')
+    update('layout.density', 'compact')
+    update('reduceMotion', 'on')
+    apply()
+    expect(el.getAttribute('data-accent')).toBe('purple')
+    expect(el.getAttribute('data-density')).toBe('compact')
+    expect(el.getAttribute('data-motion')).toBe('reduce')
+
+    update('theme', 'light')
+    update('reduceMotion', 'off')
+    apply()
+    expect(el.getAttribute('data-theme')).toBe('light')
+    expect(el.classList.contains('dark')).toBe(false)
+    expect(el.hasAttribute('data-motion')).toBe(false)
+  })
+})
+
+describe('useAppearance initAppearance', () => {
+  it('Review Focus 2: matchMedia change 时跟随系统，显式取值后不再跟随', async () => {
+    const { useAppearance, initAppearance } = await loadModule()
+    const { update } = useAppearance()
+    const el = document.documentElement
+
+    initAppearance()
+    expect(el.getAttribute('data-theme')).toBe('light')
+    expect(mediaListeners.dark.length).toBe(1)
+
+    mediaState.prefersDark = true
+    mediaListeners.dark.forEach(cb => cb({ matches: true }))
+    expect(el.getAttribute('data-theme')).toBe('dark')
+    expect(el.classList.contains('dark')).toBe(true)
+
+    update('theme', 'light')
+    mediaListeners.dark.forEach(cb => cb({ matches: true }))
+    expect(el.getAttribute('data-theme')).toBe('light')
+    expect(el.classList.contains('dark')).toBe(false)
+  })
+
+  it('重复调用不重复挂监听', async () => {
+    const { initAppearance } = await loadModule()
+    initAppearance()
+    initAppearance()
+    expect(mediaListeners.dark.length).toBe(1)
+    expect(mediaListeners.motion.length).toBe(1)
+  })
+})
+
+describe('useAppearance 背景图清理', () => {
+  // R1：`appearanceBg.js` 由 Task 6 创建，本任务不得 import 它，
+  // 因此这两个用例在 Task 6 补上 `deleteBgImage` 调用后取消 skip。
+  it.skip('reset() 在 imageId 非空时调用 deleteBgImage（Task 6 启用）', async () => {
+    const deleteBgImage = vi.fn(() => Promise.resolve())
+    vi.doMock('../../utils/appearanceBg', () => ({ deleteBgImage }))
+    const { useAppearance } = await loadModule()
+    const { update, reset } = useAppearance()
+    update('background.imageId', 'id-1')
+    reset()
+    expect(deleteBgImage).toHaveBeenCalledWith('id-1')
+  })
+
+  it.skip('resetGroup("background") 在 imageId 非空时调用 deleteBgImage（Task 6 启用）', async () => {
+    const deleteBgImage = vi.fn(() => Promise.resolve())
+    vi.doMock('../../utils/appearanceBg', () => ({ deleteBgImage }))
+    const { useAppearance } = await loadModule()
+    const { update, resetGroup } = useAppearance()
+    update('background.imageId', 'id-2')
+    resetGroup('background')
+    expect(deleteBgImage).toHaveBeenCalledWith('id-2')
+  })
+})
+
+describe('useAppearance 存储不可用', () => {
+  it('Review Focus 1: setItem 抛异常时 update 不抛、内存态仍生效、apply 仍写属性', async () => {
+    localStorageMock.setItem.mockImplementation(() => {
+      throw new Error('QuotaExceeded')
+    })
+    const { useAppearance } = await loadModule()
+    const { settings, update, apply } = useAppearance()
+    expect(() => update('theme', 'dark')).not.toThrow()
+    expect(settings.value.theme).toBe('dark')
+    apply()
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark')
+    expect(document.documentElement.classList.contains('dark')).toBe(true)
+    expect(storage.has('appearance-settings')).toBe(false)
+  })
+})
