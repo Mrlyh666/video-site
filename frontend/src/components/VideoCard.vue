@@ -147,7 +147,7 @@ function formatTime(createdAt) {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, var(--yt-border), var(--yt-text-muted));
+  background: linear-gradient(135deg, var(--yt-border), var(--yt-dark-placeholder-end));
   color: #999; /* theme-keep: decor */
 }
 .duration {

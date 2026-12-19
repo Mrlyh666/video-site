@@ -49,6 +49,8 @@
   --yt-dark-pill-bg: #ffffff;
   --yt-dark-pill-text: #0f0f0f;
   --yt-dark-pill-hover: #e5e5e5;
+  /* VideoCard 占位渐变终点：原字面量 #d0d0d0 的等值变量，不参与主题切换 */
+  --yt-dark-placeholder-end: #d0d0d0;
 
   /* 状态色（浅色值取自现有字面量，替换成变量后不变像素） */
   /* 例外：--yt-status-success-border 目前没有任何 .vue 用到，没有可对齐的字面量，
