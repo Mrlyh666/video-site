@@ -20,6 +20,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
@@ -210,5 +211,12 @@ class AiSettingsControllerTest {
                 .andExpect(jsonPath("$.data.ok").value(false));
 
         verify(aiSettingsService).get(AiSettingsService.KEY_CHAT_API_KEY);
+    }
+
+    @Test
+    @DisplayName("测试连接的 chat 预算足够推理模型输出正文（防止 max_tokens 过小误判失败）")
+    void test_chatTokenBudgetSurvivesReasoningModels() {
+        assertTrue(AiSettingsController.TEST_MAX_TOKENS >= 256,
+                "推理模型会先消耗 reasoning_content，预算过小会 finish_reason=length 且 content=null");
     }
 }

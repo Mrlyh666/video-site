@@ -28,7 +28,8 @@ import java.util.List;
  * 三个端点：查看（secret 只回掩码）、分组保存（校验在 {@code AiSettingsService}）、测试连接。
  * 测试连接用请求里的 baseUrl / model / apiKey 构建<b>临时</b>客户端发一次最小真实请求
  * （装配方式与 {@code AiSettingsService.buildClients()} 一致）：固定 10s 超时、chat 的
- * maxTokens=8，不落库、不打印 key；任何异常都转成 {@code ok:false} + 缩略至 300 字符的消息。
+ * maxTokens 见 {@link #TEST_MAX_TOKENS}，不落库、不打印 key；任何异常都转成 {@code ok:false} +
+ * 缩略至 300 字符的消息。
  * <p>
  * 权限：{@code /api/admin/**} 在 SecurityConfig 里统一要求 ROLE_ADMIN，无需额外安全接线。
  */
@@ -39,8 +40,14 @@ public class AiSettingsController {
     /** 测试连接专用：临时 transport 的固定超时（连接/读取各 10s），与正式配置无关。 */
     private static final Duration TEST_TIMEOUT = Duration.ofSeconds(10);
 
-    /** 测试连接专用：chat 临时客户端 maxTokens=8，最小化 token 消耗。 */
-    private static final int TEST_MAX_TOKENS = 8;
+    /**
+     * 测试连接专用：chat 临时客户端的 maxTokens。
+     * <p>
+     * 不能设成个位数：推理模型（qwen3.8-max / Atria-Dawn 等）会先消耗 reasoning_content，
+     * 预算太小就会 finish_reason=length 且 content=null，测试连接被误判为失败（2026-12-19 实测）。
+     * 512 在该类模型上 4/4 次都能拿到正文，token 成本仍然可忽略。
+     */
+    static final int TEST_MAX_TOKENS = 512;
 
     /** 失败消息缩略长度（沿用 ChatClient.abbreviate 风格）。 */
     private static final int MESSAGE_MAX = 300;
@@ -104,7 +111,7 @@ public class AiSettingsController {
         return Result.success(response);
     }
 
-    /** chat 最小请求：maxTokens=8 的临时客户端，complete 一句 "ping"。 */
+    /** chat 最小请求：临时客户端 complete 一句 "ping"。 */
     private void testChat(AiTestRequest request) {
         ChatClient client = new ChatClient(newTransport(), new ObjectMapper(),
                 request.getBaseUrl(), resolveApiKey(request, AiSettingsService.KEY_CHAT_API_KEY),

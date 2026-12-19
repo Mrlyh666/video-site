@@ -70,10 +70,18 @@ public class ChatClient {
         }
 
         try {
-            JsonNode content = objectMapper.readTree(response.body())
-                    .path("choices").path(0).path("message").path("content");
+            JsonNode root = objectMapper.readTree(response.body());
+            JsonNode choice = root.path("choices").path(0);
+            JsonNode content = choice.path("message").path("content");
             if (content.isMissingNode() || content.isNull()) {
-                throw new AiUnavailableException("对话响应缺少 choices[0].message.content");
+                // 推理模型（reasoning_content）在 max_tokens 过小时会 finish_reason=length 且 content=null，
+                // 这时把 finish_reason 与响应片段带上，否则调用方只看到"缺少 content"无从排查。
+                String finish = choice.path("finish_reason").asText("");
+                String hint = "length".equals(finish)
+                        ? "（finish_reason=length：max_tokens 过小，推理模型可能只输出了 reasoning_content）"
+                        : "";
+                throw new AiUnavailableException("对话响应缺少 choices[0].message.content" + hint
+                        + "：" + abbreviate(response.body()));
             }
             String text = content.asText("").trim();
             if (text.isEmpty()) {

@@ -250,6 +250,11 @@
 - **原因**：`AdminService.refreshEmbedding` 把 `videoEmbeddingService.isEnabled()` 放在了 try **外**——而 `isEnabled()` 内部走 `AiSettingsService.resolveRow` 解密密文，密文损坏时直接抛 `IllegalStateException`。批量审批 `approveVideos` 走同一方法，整批全挂。
 - **对策**：null 检查可以留在外面，**一切可能碰配置/IO 的调用（含 isEnabled）都进 try**；为「密文损坏」场景加单测 `AdminServiceTest.test_approveVideo_brokenAiConfigDoesNotBreakApproval`（mock isEnabled 抛 IllegalStateException，断言审核照常完成）。凡是注释了 best-effort 的方法，逐行检查 try 的边界是否真的罩住全部远程依赖。
 
+### 8.12 测试连接的 `max_tokens` 不能设成个位数（推理模型会只吐 reasoning_content）
+- **现象**：管理页点「测试连接」报「对话响应缺少 choices[0].message.content」，但同一套 baseUrl / model / key 用 curl 直接调是 HTTP 200 且有正文。
+- **原因**：`AiSettingsController.TEST_MAX_TOKENS` 原本是 8（为了"最小化 token 消耗"）。推理模型（qwen3.8-max、Atria-Dawn 等）会先消耗 `reasoning_content` 预算，预算太小就返回 `finish_reason=length` + `content=null`，`ChatClient` 判为缺字段抛异常 → 测试连接误报失败。实测 Atria-Dawn：max_tokens=8 → content=null；64 → 上游 502；256 / 512 → content 正常（512 连续 4/4 次成功）。
+- **对策**：测试连接的 chat 预算改成 512（`AiSettingsController.TEST_MAX_TOKENS`，单测断言 ≥256 防回退）；`ChatClient` 在 content 缺失时把 `finish_reason` 和响应片段带进异常消息，`finish_reason=length` 时明确提示"max_tokens 过小"。凡是调推理模型的地方，最小 token 预算都不能按"非推理模型的经验值"来定。
+
 ## 九、工具与环境
 
 - **`pwsh` 不存在时**：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts\verify.ps1`。

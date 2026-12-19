@@ -77,6 +77,18 @@ class ChatClientTest {
     }
 
     @Test
+    @DisplayName("推理模型 content=null 且 finish_reason=length 时，异常信息点明 max_tokens 过小")
+    void test_reasoningOnlyContentPointsAtMaxTokens() {
+        String body = "{\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":null,"
+                + "\"reasoning_content\":\"1.  **分析输入：**\"},\"finish_reason\":\"length\"}]}";
+        ChatClient c = client((url, token, json) -> new AiTransport.Response(200, body));
+
+        AiUnavailableException e = assertThrows(AiUnavailableException.class, () -> c.complete("s", "u"));
+        assertTrue(e.getMessage().contains("max_tokens 过小"), "应提示 max_tokens 过小，实际：" + e.getMessage());
+        assertTrue(e.getMessage().contains("finish_reason=length"));
+    }
+
+    @Test
     @DisplayName("响应内容为空串抛 AiUnavailableException")
     void test_emptyContentThrows() {
         ChatClient c = client((url, token, json) ->
