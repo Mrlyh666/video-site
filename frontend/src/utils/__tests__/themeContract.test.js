@@ -65,6 +65,8 @@ const NON_COLOR_VARS = [
 ]
 
 /** 浅色状态色必须等于现有字面量（换算成变量后不能变像素） */
+/* 唯一例外：--yt-status-success-border 没有任何 .vue 用到、没有可对齐的字面量，
+   所以 pin 的是 Element 的 success 边框 token 引用，而不是某个 hex。 */
 const REQUIRED_LIGHT_VALUES = {
   '--yt-status-warn-bg': '#fff7e6',
   '--yt-status-warn-fg': '#b26a00',
@@ -78,17 +80,37 @@ const REQUIRED_LIGHT_VALUES = {
   '--yt-status-danger-bg-alt': '#fff1f0',
   '--yt-status-success-bg': '#f0f9eb',
   '--yt-status-success-fg': '#4caf50',
-  '--yt-status-success-border': '#c2e7b0',
+  '--yt-status-success-border': 'var(--el-color-success-light-7)',
   '--yt-status-success-fg-alt': '#67c23a'
 }
 
-/** 每个主题色块都必须覆盖的变量（主题色 = 品牌色 + Element 主色） */
+/** 每个主题色块都必须覆盖的变量：品牌色 trio(3) + Element 主色(1) + light-3/5/7/8/9(5) + dark-2(1) = 10 个 */
 const ACCENT_REQUIRED_VARS = [
   '--yt-red',
   '--yt-red-hover',
   '--yt-red-light',
-  '--el-color-primary'
+  '--el-color-primary',
+  '--el-color-primary-light-3',
+  '--el-color-primary-light-5',
+  '--el-color-primary-light-7',
+  '--el-color-primary-light-8',
+  '--el-color-primary-light-9',
+  '--el-color-primary-dark-2'
 ]
+
+/** red 主题色块必须保持现状的全部 10 个取值（换成变量后一个像素都不能变） */
+const RED_ACCENT_VALUES = {
+  '--yt-red': '#ff0000',
+  '--yt-red-hover': '#cc0000',
+  '--yt-red-light': 'rgba(255,0,0,0.1)',
+  '--el-color-primary': '#ff0000',
+  '--el-color-primary-light-3': '#ff5252',
+  '--el-color-primary-light-5': '#ff8080',
+  '--el-color-primary-light-7': '#ffaeae',
+  '--el-color-primary-light-8': '#ffcccc',
+  '--el-color-primary-light-9': '#ffe5e5',
+  '--el-color-primary-dark-2': '#cc0000'
+}
 
 /** 取出某个选择器后第一个 `{ … }` 块的内容；选择器不存在返回 null */
 function extractBlock(css, selector) {
@@ -220,7 +242,7 @@ describe('theme.css 变量契约', () => {
     expect(themeCss).toContain('html.dark[data-accent="red"]')
   })
 
-  it('5 套主题色块齐全，且每个都覆盖品牌色与 Element 主色', () => {
+  it('5 套主题色块齐全，且每个都声明全部 10 个变量（品牌色 trio + Element 主色全档）', () => {
     const problems = []
     for (const accent of ACCENTS) {
       const block = accentBlocks.get(accent)
@@ -231,6 +253,10 @@ describe('theme.css 变量契约', () => {
       const names = declaredNames(block)
       for (const name of ACCENT_REQUIRED_VARS) {
         if (!names.has(name)) problems.push(`${accent}: 未覆盖 ${name}`)
+      }
+      if (names.size !== ACCENT_REQUIRED_VARS.length) {
+        const extra = [...names].filter((n) => !ACCENT_REQUIRED_VARS.includes(n))
+        if (extra.length) problems.push(`${accent}: 多出未登记变量 ${extra.join(', ')}`)
       }
     }
     expect(problems).toEqual([])
@@ -254,12 +280,13 @@ describe('theme.css 变量契约', () => {
     expect(problems).toEqual([])
   })
 
-  it('red 主题色块保持现状取值（不改变任何像素）', () => {
+  it('red 主题色块保持现状取值：10 个变量全部 pin 死（不改变任何像素）', () => {
     const map = declaredMap(accentBlocks.get('red'))
-    expect(map.get('--yt-red')).toBe('#ff0000')
-    expect(map.get('--yt-red-hover')).toBe('#cc0000')
-    expect(map.get('--yt-red-light')).toBe('rgba(255,0,0,0.1)')
-    expect(map.get('--el-color-primary')).toBe('#ff0000')
+    const wrong = Object.entries(RED_ACCENT_VALUES)
+      .filter(([name, value]) => map.get(name) !== value.replace(/\s+/g, '').toLowerCase())
+      .map(([name, value]) => `${name} 期望 ${value} 实际 ${map.get(name) ?? '未定义'}`)
+    expect(wrong).toEqual([])
+    expect(map.size, 'red 块变量数应正好 10 个').toBe(Object.keys(RED_ACCENT_VALUES).length)
   })
 
   it('存在紧凑密度块', () => {
@@ -301,10 +328,21 @@ function findInlineScript(html) {
 
 const inlineScript = findInlineScript(indexHtml)
 
-/** 用假的 window / document 执行内联脚本，返回记录到的属性写入 */
-function runInlineScript({ stored = null, prefersDark = false, prefersReducedMotion = false, storageThrows = false, matchMediaThrows = false, noRoot = false } = {}) {
-  const attrs = {}
-  const classes = new Set()
+/** 用假的 window / document 执行内联脚本，返回记录到的属性写入。
+ *  presetAttrs / presetClasses 用来模拟"上一次渲染留下的旧属性"，
+ *  这样才能断言 removeAttribute('data-motion') 与 classList.remove('dark') 真的把旧值清掉。 */
+function runInlineScript({
+  stored = null,
+  prefersDark = false,
+  prefersReducedMotion = false,
+  storageThrows = false,
+  matchMediaThrows = false,
+  noRoot = false,
+  presetAttrs = {},
+  presetClasses = []
+} = {}) {
+  const attrs = { ...presetAttrs }
+  const classes = new Set(presetClasses)
   const root = {
     setAttribute(name, value) { attrs[name] = value },
     removeAttribute(name) { delete attrs[name] },
@@ -403,6 +441,31 @@ describe('index.html 首屏预置脚本', () => {
     expect(light.attrs['data-density']).toBe('comfortable')
     expect(light.attrs['data-motion']).toBeUndefined()
     expect(light.classes.has('dark')).toBe(false)
+  })
+
+  it('删除路径：旧属性与 dark 类会被清掉（不残留上一次渲染的值）', () => {
+    // 预置上一次渲染留下的 data-motion / class="dark"，这次是 light + 关闭动效
+    const cleared = runInlineScript({
+      stored: JSON.stringify({ theme: 'light', reduceMotion: 'off' }),
+      prefersDark: true,
+      prefersReducedMotion: true,
+      presetAttrs: { 'data-motion': 'reduce' },
+      presetClasses: ['dark']
+    })
+    expect(cleared.attrs['data-theme']).toBe('light')
+    expect('data-motion' in cleared.attrs, 'data-motion 应被 removeAttribute 掉').toBe(false)
+    expect(cleared.classes.has('dark'), 'dark 类应被 classList.remove 掉').toBe(false)
+
+    // 对照：reduceMotion 显式 on 时，data-motion 必须留着（证明上面的删除不是"总是删"）
+    const kept = runInlineScript({
+      stored: JSON.stringify({ theme: 'dark', reduceMotion: 'on' }),
+      prefersDark: false,
+      prefersReducedMotion: false,
+      presetAttrs: { 'data-motion': 'reduce' },
+      presetClasses: ['dark']
+    })
+    expect(kept.attrs['data-motion']).toBe('reduce')
+    expect(kept.classes.has('dark')).toBe(true)
   })
 
   it('system 跟随系统偏好（含 reduce-motion）', () => {

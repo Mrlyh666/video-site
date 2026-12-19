@@ -41,6 +41,9 @@
   --yt-player-bg: #000000;
 
   /* 状态色（浅色值取自现有字面量，替换成变量后不变像素） */
+  /* 例外：--yt-status-success-border 目前没有任何 .vue 用到，没有可对齐的字面量，
+     所以不手拍 hex，直接引用 Element 的 success 边框 token（浅色 #d1edc4 / 深色 #2d481f），
+     深浅两套都跟随 Element 调色板。 */
   --yt-status-warn-bg: #fff7e6;
   --yt-status-warn-fg: #b26a00;
   --yt-status-warn-border: #ffe0a3;
@@ -53,7 +56,7 @@
   --yt-status-danger-bg-alt: #fff1f0;
   --yt-status-success-bg: #f0f9eb;
   --yt-status-success-fg: #4caf50;
-  --yt-status-success-border: #c2e7b0;
+  --yt-status-success-border: var(--el-color-success-light-7);
   --yt-status-success-fg-alt: #67c23a;
 
   /* Element Plus 主题色覆盖 - YouTube Red */
@@ -199,7 +202,8 @@ html[data-theme="dark"] {
   --yt-status-danger-bg-alt: #302020;
   --yt-status-success-bg: #1c2518;
   --yt-status-success-fg: #85ce61;
-  --yt-status-success-border: #2d481f;
+  /* 透传 Element 的 dark 值（#2d481f），不手拍 hex */
+  --yt-status-success-border: var(--el-color-success-light-7);
   --yt-status-success-fg-alt: #9dd881;
 }
 
