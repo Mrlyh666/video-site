@@ -71,6 +71,21 @@
   --yt-status-success-border: var(--el-color-success-light-7);
   --yt-status-success-fg-alt: #67c23a;
 
+  /* 第29章：前台视图语义色（浅色值取自原字面量，替换后不变像素） */
+  --yt-surface-subtle: #fafafa;
+  --yt-ai-hint-bg: #f7f9ff;
+  --yt-ai-hint-border: #c6d4f5;
+  --yt-ai-hint-label: #7c8db5;
+  --yt-ai-hint-text: #303133;
+  --yt-status-error-fg: #f56c6c;
+  --yt-status-danger-fg-bright: #ff4444;
+  --yt-danger-border-soft: #f5c2c2;
+  --yt-danger-text-strong: #c0392b;
+  --yt-border-dashed: #d9d9d9;
+  --yt-bg-placeholder: #f0f0f0;
+  --yt-chip-bg: #f4f4f4;
+  --yt-chip-bg-hover: #e8e8e8;
+
   /* Element Plus 主题色覆盖 - YouTube Red */
   --el-color-primary: #FF0000;
   --el-color-primary-light-3: #FF5252;
@@ -217,6 +232,21 @@ html[data-theme="dark"] {
   /* 透传 Element 的 dark 值（#2d481f），不手拍 hex */
   --yt-status-success-border: var(--el-color-success-light-7);
   --yt-status-success-fg-alt: #9dd881;
+
+  /* 第29章：前台视图语义色（深底配套值） */
+  --yt-surface-subtle: #202020;
+  --yt-ai-hint-bg: #18222b;
+  --yt-ai-hint-border: #213d5b;
+  --yt-ai-hint-label: #9bb0dc;
+  --yt-ai-hint-text: #e5eaf3;
+  --yt-status-error-fg: #f56c6c;
+  --yt-status-danger-fg-bright: #ff6b6b;
+  --yt-danger-border-soft: #5c3333;
+  --yt-danger-text-strong: #f28b82;
+  --yt-border-dashed: #4a4a4a;
+  --yt-bg-placeholder: #303030;
+  --yt-chip-bg: #2f2f2f;
+  --yt-chip-bg-hover: #3a3a3a;
 }
 
 /* ===== 第29章：主题色（5 套） ===== */

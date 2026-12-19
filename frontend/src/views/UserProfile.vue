@@ -765,7 +765,7 @@ watch(activeTab, (tab) => {
   position: absolute;
   top: 0; left: 0; right: 0;
   height: 180px;
-  background: linear-gradient(135deg, #FF0000 0%, #CC0000 100%);
+  background: linear-gradient(135deg, var(--yt-red) 0%, var(--yt-red-hover) 100%);
   border-radius: 0 0 12px 12px;
 }
 .header-content {
@@ -778,7 +778,7 @@ watch(activeTab, (tab) => {
 }
 .avatar-wrap {
   flex-shrink: 0;
-  border: 4px solid #fff;
+  border: 4px solid var(--yt-bg-surface);
   border-radius: 50%;
   overflow: hidden;
   box-shadow: 0 2px 8px rgba(0,0,0,0.15);
@@ -802,7 +802,7 @@ watch(activeTab, (tab) => {
 .username {
   font-size: 22px;
   font-weight: 500;
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
   margin: 0;
 }
 .action-buttons {
@@ -811,7 +811,7 @@ watch(activeTab, (tab) => {
 }
 .bio {
   font-size: 14px;
-  color: #606060;
+  color: var(--yt-text-secondary);
   margin: 0 0 12px 0;
   line-height: 1.5;
 }
@@ -821,11 +821,11 @@ watch(activeTab, (tab) => {
 }
 .stat-item {
   font-size: 14px;
-  color: #606060;
+  color: var(--yt-text-secondary);
 }
 .stat-item strong {
   font-size: 16px;
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
   font-weight: 500;
 }
 
@@ -833,24 +833,24 @@ watch(activeTab, (tab) => {
 .tab-bar {
   display: flex;
   gap: 32px;
-  border-bottom: 1px solid #e5e5e5;
+  border-bottom: 1px solid var(--yt-border);
   margin-bottom: 24px;
 }
 .tab-item {
   padding: 10px 0;
   font-size: 15px;
-  color: #606060;
+  color: var(--yt-text-secondary);
   cursor: pointer;
   border-bottom: 2px solid transparent;
   transition: color 0.2s;
 }
 .tab-item:hover {
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
 }
 .tab-item.active {
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
   font-weight: 500;
-  border-bottom-color: #0f0f0f;
+  border-bottom-color: var(--yt-text-primary);
 }
 
 /* 视频网格 - YouTube 风格 */
@@ -859,8 +859,8 @@ watch(activeTab, (tab) => {
 }
 .video-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(var(--yt-grid-min), 1fr));
+  gap: var(--yt-grid-gap);
 }
 .video-card-wrap {
   position: relative;
@@ -875,7 +875,7 @@ watch(activeTab, (tab) => {
 }
 .private-count {
   margin: 0 0 12px;
-  color: var(--el-text-color-secondary, #909399);
+  color: var(--el-text-color-secondary);
   font-size: 13px;
 }
 
@@ -888,25 +888,25 @@ watch(activeTab, (tab) => {
 }
 .collect-group-card {
   padding: 16px;
-  background: #fff;
+  background: var(--yt-bg-surface);
   border-radius: 12px;
-  border: 1px solid #e5e5e5;
+  border: 1px solid var(--yt-border);
   cursor: pointer;
   transition: all 0.2s;
 }
 .collect-group-card:hover {
-  border-color: #0f0f0f;
-  background: #f9f9f9;
+  border-color: var(--yt-text-primary);
+  background: var(--yt-bg-page);
 }
 .cg-name {
   font-size: 14px;
   font-weight: 500;
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
   margin-bottom: 4px;
 }
 .cg-desc {
   font-size: 12px;
-  color: #606060;
+  color: var(--yt-text-secondary);
   line-height: 1.5;
   margin-bottom: 6px;
   display: -webkit-box;
@@ -917,7 +917,7 @@ watch(activeTab, (tab) => {
 }
 .cg-count {
   font-size: 12px;
-  color: #606060;
+  color: var(--yt-text-secondary);
 }
 /* 拥有者的编辑/删除按钮：默认淡出，hover/focus 时出现 */
 .collect-group-card {
@@ -947,25 +947,25 @@ watch(activeTab, (tab) => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid #e5e5e5;
+  border: 1px solid var(--yt-border);
   border-radius: 6px;
-  background: #fff;
-  color: #606060;
+  background: var(--yt-bg-surface);
+  color: var(--yt-text-secondary);
   font-size: 13px;
   line-height: 1;
   cursor: pointer;
 }
 .cg-action:hover {
-  background: #f2f2f2;
-  color: #0f0f0f;
+  background: var(--yt-bg-surface-hover);
+  color: var(--yt-text-primary);
 }
 .cg-action-danger:hover {
-  background: #fdecec;
-  border-color: #f5c2c2;
-  color: #c0392b;
+  background: var(--yt-status-danger-bg);
+  border-color: var(--yt-danger-border-soft);
+  color: var(--yt-danger-text-strong);
 }
 .cg-action:focus-visible {
-  outline: 2px solid #065fd4;
+  outline: 2px solid var(--yt-link);
   outline-offset: 1px;
 }
 .group-videos {
@@ -974,7 +974,7 @@ watch(activeTab, (tab) => {
 .group-title {
   font-size: 15px;
   font-weight: 500;
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
   margin: 0 0 12px 0;
 }
 
@@ -989,15 +989,15 @@ watch(activeTab, (tab) => {
   align-items: center;
   gap: 12px;
   padding: 12px 16px;
-  background: #fff;
+  background: var(--yt-bg-surface);
   border-radius: 12px;
-  border: 1px solid #e5e5e5;
+  border: 1px solid var(--yt-border);
   cursor: pointer;
   transition: all 0.2s;
 }
 .user-item:hover {
-  border-color: #0f0f0f;
-  background: #f9f9f9;
+  border-color: var(--yt-text-primary);
+  background: var(--yt-bg-page);
 }
 .user-item-info {
   flex: 1;
@@ -1005,11 +1005,11 @@ watch(activeTab, (tab) => {
 .user-item-name {
   font-size: 14px;
   font-weight: 500;
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
 }
 .user-item-counts {
   font-size: 12px;
-  color: #606060;
+  color: var(--yt-text-secondary);
   margin-top: 2px;
 }
 
@@ -1017,14 +1017,14 @@ watch(activeTab, (tab) => {
 .empty-state {
   text-align: center;
   padding: 60px 0;
-  color: #606060;
+  color: var(--yt-text-secondary);
 }
 .empty-icon {
   font-size: 48px;
   margin-bottom: 12px;
 }
 .empty-state a {
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
   font-weight: 500;
   text-decoration: none;
 }
@@ -1056,17 +1056,17 @@ watch(activeTab, (tab) => {
   align-items: center;
   gap: 8px;
   cursor: pointer;
-  border: 1px dashed #d9d9d9;
+  border: 1px dashed var(--yt-border-dashed);
   border-radius: 12px;
   padding: 16px;
   transition: border-color 0.2s;
 }
 .avatar-upload-area:hover {
-  border-color: #0f0f0f;
+  border-color: var(--yt-text-primary);
 }
 .upload-hint {
   font-size: 12px;
-  color: #999;
+  color: #999; /* theme-keep: decor */
 }
 .avatar-preview {
   display: flex;
@@ -1076,7 +1076,7 @@ watch(activeTab, (tab) => {
 }
 .preview-label {
   font-size: 13px;
-  color: #999;
+  color: #999; /* theme-keep: decor */
 }
 
 @media (max-width: 768px) {
@@ -1101,9 +1101,9 @@ watch(activeTab, (tab) => {
   margin: 16px 32px 0;
   padding: 10px 16px;
   border-radius: 8px;
-  background: #fff4e5;
-  border: 1px solid #ffd8a8;
-  color: #b26a00;
+  background: var(--yt-status-warn-bg);
+  border: 1px solid var(--yt-status-warn-border);
+  color: var(--yt-status-warn-fg);
   font-size: 14px;
 }
 

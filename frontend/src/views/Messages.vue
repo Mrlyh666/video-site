@@ -509,14 +509,14 @@ onUnmounted(() => {
 .messages-page {
   display: flex;
   height: calc(100vh - var(--yt-header-height, 56px));
-  background: #fff;
+  background: var(--yt-bg-surface);
 }
 
 /* 左侧对话列表 */
 .conversation-list {
   width: 320px;
-  background: #fff;
-  border-right: 1px solid #e5e5e5;
+  background: var(--yt-bg-surface);
+  border-right: 1px solid var(--yt-border);
   display: flex;
   flex-direction: column;
 }
@@ -525,17 +525,17 @@ onUnmounted(() => {
   align-items: center;
   justify-content: space-between;
   padding: 16px 20px;
-  border-bottom: 1px solid #e5e5e5;
+  border-bottom: 1px solid var(--yt-border);
 }
 .conversation-header h2 {
   margin: 0;
   font-size: 18px;
   font-weight: 500;
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
 }
 .unread-badge {
-  background: #FF0000;
-  color: #fff;
+  background: var(--yt-red);
+  color: var(--yt-dark-text);
   font-size: 12px;
   padding: 2px 8px;
   border-radius: 10px;
@@ -552,22 +552,22 @@ onUnmounted(() => {
   gap: 12px;
   padding: 12px 20px;
   cursor: pointer;
-  border-bottom: 1px solid #f2f2f2;
+  border-bottom: 1px solid var(--yt-hover-bg);
   transition: background 0.2s;
 }
 .conversation-item:hover {
-  background: #f9f9f9;
+  background: var(--yt-bg-page);
 }
 .conversation-item.active {
-  background: #f2f2f2;
+  background: var(--yt-bg-surface-hover);
 }
 .conv-avatar-wrapper {
   position: relative;
   flex-shrink: 0;
 }
 .conv-avatar {
-  background: #FF0000;
-  color: #fff;
+  background: var(--yt-red);
+  color: var(--yt-dark-text);
 }
 .online-dot {
   position: absolute;
@@ -575,9 +575,9 @@ onUnmounted(() => {
   right: 0;
   width: 10px;
   height: 10px;
-  background: #4CAF50;
+  background: var(--yt-status-success-fg);
   border-radius: 50%;
-  border: 2px solid #fff;
+  border: 2px solid var(--yt-bg-surface);
 }
 .conv-info {
   flex: 1;
@@ -591,11 +591,11 @@ onUnmounted(() => {
 .conv-name {
   font-size: 14px;
   font-weight: 500;
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
 }
 .conv-time {
   font-size: 12px;
-  color: #606060;
+  color: var(--yt-text-secondary);
   flex-shrink: 0;
   margin-left: 8px;
 }
@@ -607,14 +607,14 @@ onUnmounted(() => {
 }
 .conv-last-msg {
   font-size: 13px;
-  color: #606060;
+  color: var(--yt-text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .conv-unread {
-  background: #FF0000;
-  color: #fff;
+  background: var(--yt-red);
+  color: var(--yt-dark-text);
   font-size: 11px;
   padding: 1px 6px;
   border-radius: 8px;
@@ -624,7 +624,7 @@ onUnmounted(() => {
 .conv-empty {
   text-align: center;
   padding: 60px 0;
-  color: #606060;
+  color: var(--yt-text-secondary);
   font-size: 14px;
 }
 
@@ -634,7 +634,7 @@ onUnmounted(() => {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  background: #fff;
+  background: var(--yt-bg-surface);
 }
 .chat-header {
   display: flex;
@@ -642,7 +642,7 @@ onUnmounted(() => {
   justify-content: space-between;
   gap: 8px;
   padding: 12px 20px;
-  border-bottom: 1px solid #e5e5e5;
+  border-bottom: 1px solid var(--yt-border);
 }
 .chat-header-left {
   display: flex;
@@ -661,15 +661,15 @@ onUnmounted(() => {
   border: none;
   background: none;
   border-radius: 50%;
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
   cursor: pointer;
   flex-shrink: 0;
 }
 .chat-back:hover {
-  background: #f2f2f2;
+  background: var(--yt-bg-surface-hover);
 }
 .chat-back:focus-visible {
-  outline: 2px solid #3ea6ff;
+  outline: 2px solid var(--yt-focus-ring);
   outline-offset: -2px;
 }
 .chat-avatar-wrapper {
@@ -677,8 +677,8 @@ onUnmounted(() => {
   flex-shrink: 0;
 }
 .chat-avatar {
-  background: #FF0000;
-  color: #fff;
+  background: var(--yt-red);
+  color: var(--yt-dark-text);
 }
 .chat-title-wrapper {
   display: flex;
@@ -688,17 +688,17 @@ onUnmounted(() => {
 .chat-title {
   font-size: 16px;
   font-weight: 500;
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .chat-status {
   font-size: 12px;
-  color: #606060;
+  color: var(--yt-text-secondary);
 }
 .del-conv-btn {
-  color: #ff4444 !important;
+  color: var(--yt-status-danger-fg-bright) !important;
   flex-shrink: 0;
 }
 .message-list {
@@ -708,7 +708,7 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  background: #f9f9f9;
+  background: var(--yt-bg-page);
 }
 .load-more-hint {
   text-align: center;
@@ -716,7 +716,7 @@ onUnmounted(() => {
 }
 .load-more-hint span {
   font-size: 13px;
-  color: #6090ff;
+  color: var(--yt-link);
   cursor: pointer;
 }
 .date-divider {
@@ -725,7 +725,7 @@ onUnmounted(() => {
 }
 .date-divider span {
   font-size: 12px;
-  color: #909090;
+  color: var(--yt-text-muted);
   background: rgba(0,0,0,0.05);
   padding: 2px 12px;
   border-radius: 10px;
@@ -742,13 +742,13 @@ onUnmounted(() => {
 }
 .msg-avatar {
   flex-shrink: 0;
-  background: #FF0000;
-  color: #fff;
+  background: var(--yt-red);
+  color: var(--yt-dark-text);
   font-size: 14px;
 }
 .message-row.mine .msg-avatar {
-  background: #0f0f0f;
-  color: #fff;
+  background: var(--yt-text-primary);
+  color: var(--yt-bg-surface);
 }
 .msg-body {
   display: flex;
@@ -765,14 +765,14 @@ onUnmounted(() => {
   font-size: 14px;
   line-height: 20px;
   word-break: break-word;
-  background: #fff;
-  color: #0f0f0f;
+  background: var(--yt-bg-surface);
+  color: var(--yt-text-primary);
   border-bottom-left-radius: 4px;
   box-shadow: 0 1px 2px rgba(0,0,0,0.05);
 }
 .message-row.mine .msg-bubble {
-  background: #0f0f0f;
-  color: #fff;
+  background: var(--yt-text-primary);
+  color: var(--yt-bg-surface);
   border-bottom-left-radius: 16px;
   border-bottom-right-radius: 4px;
 }
@@ -783,12 +783,12 @@ onUnmounted(() => {
 }
 .msg-time {
   font-size: 11px;
-  color: #909090;
+  color: var(--yt-text-muted);
   padding: 0 4px;
 }
 .msg-delete-btn {
   font-size: 11px !important;
-  color: #ff4444 !important;
+  color: var(--yt-status-danger-fg-bright) !important;
   padding: 0 !important;
   height: auto !important;
   opacity: 0;
@@ -800,16 +800,16 @@ onUnmounted(() => {
 .msg-empty {
   text-align: center;
   padding: 60px 0;
-  color: #606060;
+  color: var(--yt-text-secondary);
   font-size: 14px;
 }
 .message-input-area {
   padding: 12px 20px;
-  border-top: 1px solid #e5e5e5;
+  border-top: 1px solid var(--yt-border);
   display: flex;
   gap: 12px;
   align-items: flex-end;
-  background: #fff;
+  background: var(--yt-bg-surface);
 }
 .message-input-area .el-input {
   flex: 1;
@@ -825,7 +825,7 @@ onUnmounted(() => {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  color: #606060;
+  color: var(--yt-text-secondary);
 }
 .placeholder-icon {
   font-size: 64px;

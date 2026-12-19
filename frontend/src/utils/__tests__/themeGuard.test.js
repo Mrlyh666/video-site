@@ -41,7 +41,17 @@ export const CONVERTED_FILES = [
   'components/AppSidebar.vue',
   'components/AppLayout.vue',
   'components/VideoCard.vue',
-  'components/DanmakuLayer.vue'
+  'components/DanmakuLayer.vue',
+  'views/Home.vue',
+  'views/Collection.vue',
+  'views/Search.vue',
+  'views/Notifications.vue',
+  'views/Upload.vue',
+  'views/Login.vue',
+  'views/Register.vue',
+  'views/Messages.vue',
+  'views/UserProfile.vue',
+  'views/VideoPlayer.vue'
 ]
 
 const THEME_KEEP_CATEGORIES = ['dark-region', 'brand', 'decor']
