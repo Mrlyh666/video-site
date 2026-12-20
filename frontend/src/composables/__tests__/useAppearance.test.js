@@ -334,26 +334,36 @@ describe('useAppearance initAppearance', () => {
 })
 
 describe('useAppearance 背景图清理', () => {
-  // R1：`appearanceBg.js` 由 Task 6 创建，本任务不得 import 它，
-  // 因此这两个用例在 Task 6 补上 `deleteBgImage` 调用后取消 skip。
-  it.skip('reset() 在 imageId 非空时调用 deleteBgImage（Task 6 启用）', async () => {
+  // R1（Task 6 已落地 appearanceBg.js）：reset / resetGroup('background')
+  // 在 imageId 非空时必须删除 IndexedDB 里的背景图。
+  it('reset() 在 imageId 非空时调用 deleteBgImage', async () => {
     const deleteBgImage = vi.fn(() => Promise.resolve())
+    vi.resetModules()
     vi.doMock('../../utils/appearanceBg', () => ({ deleteBgImage }))
-    const { useAppearance } = await loadModule()
-    const { update, reset } = useAppearance()
-    update('background.imageId', 'id-1')
-    reset()
-    expect(deleteBgImage).toHaveBeenCalledWith('id-1')
+    try {
+      const { useAppearance } = await import('../useAppearance')
+      const { update, reset } = useAppearance()
+      update('background.imageId', 'id-1')
+      reset()
+      expect(deleteBgImage).toHaveBeenCalledWith('id-1')
+    } finally {
+      vi.doUnmock('../../utils/appearanceBg')
+    }
   })
 
-  it.skip('resetGroup("background") 在 imageId 非空时调用 deleteBgImage（Task 6 启用）', async () => {
+  it('resetGroup("background") 在 imageId 非空时调用 deleteBgImage', async () => {
     const deleteBgImage = vi.fn(() => Promise.resolve())
+    vi.resetModules()
     vi.doMock('../../utils/appearanceBg', () => ({ deleteBgImage }))
-    const { useAppearance } = await loadModule()
-    const { update, resetGroup } = useAppearance()
-    update('background.imageId', 'id-2')
-    resetGroup('background')
-    expect(deleteBgImage).toHaveBeenCalledWith('id-2')
+    try {
+      const { useAppearance } = await import('../useAppearance')
+      const { update, resetGroup } = useAppearance()
+      update('background.imageId', 'id-2')
+      resetGroup('background')
+      expect(deleteBgImage).toHaveBeenCalledWith('id-2')
+    } finally {
+      vi.doUnmock('../../utils/appearanceBg')
+    }
   })
 })
 

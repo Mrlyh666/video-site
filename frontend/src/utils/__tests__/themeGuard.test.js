@@ -40,6 +40,7 @@ const SRC_DIR = path.join(FRONTEND_DIR, 'src')
 export const CONVERTED_FILES = [
   'components/AppHeader.vue',
   'components/AppSidebar.vue',
+  'components/AppBackground.vue',
   'components/AppLayout.vue',
   'components/VideoCard.vue',
   'components/DanmakuLayer.vue',

@@ -1,4 +1,5 @@
 <template>
+  <AppBackground v-if="!isAdmin" />
   <router-view v-if="isStandalone" />
   <AppLayout v-else>
     <router-view />
@@ -9,6 +10,7 @@
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import AppLayout from './components/AppLayout.vue'
+import AppBackground from './components/AppBackground.vue'
 
 const route = useRoute()
 
@@ -16,4 +18,7 @@ const route = useRoute()
 const isStandalone = computed(() =>
   route.name === 'Login' || route.name === 'Register' || route.path.startsWith('/admin')
 )
+
+// 管理员后台不渲染背景层；登录/注册保留背景
+const isAdmin = computed(() => route.path.startsWith('/admin'))
 </script>

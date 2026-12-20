@@ -14,6 +14,7 @@ import {
   normalizeField,
   INVALID_FIELD
 } from '../utils/appearanceAttrs'
+import { deleteBgImage } from '../utils/appearanceBg'
 
 const DARK_QUERY = '(prefers-color-scheme: dark)'
 const MOTION_QUERY = '(prefers-reduced-motion: reduce)'
@@ -110,13 +111,13 @@ function update(path, value) {
 }
 
 /**
- * 删除 IndexedDB 里的背景图。
- * R1：`appearanceBg.js` 由 Task 6 创建，本任务不得 import 它，这里先留空实现。
+ * 删除 IndexedDB 里的背景图（R1：Task 6 已提供 appearanceBg.js）。
+ * 静默失败：删除失败只是本机残留空间，不影响设置重置主流程。
  * @param {string} id 背景图主键
  */
 function dropBgImage(id) {
-  // TODO(ch29 Task 6): 删除 IndexedDB 里的背景图（import { deleteBgImage } from '../utils/appearanceBg' 后调用 deleteBgImage(id)）
-  void id
+  if (typeof id !== 'string' || !id) return
+  deleteBgImage(id).catch(() => {})
 }
 
 /** 恢复全部默认值 */

@@ -97,7 +97,8 @@ onUnmounted(() => {
 <style scoped>
 .yt-layout {
   min-height: 100vh;
-  background: var(--yt-bg-page);
+  /* 背景由 AppBackground 全局层负责（body 已涂 --yt-bg-page），这里保持透明 */
+  background: transparent;
 }
 .yt-layout-body {
   display: flex;
