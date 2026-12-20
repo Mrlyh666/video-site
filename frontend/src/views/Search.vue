@@ -451,7 +451,7 @@ onUnmounted(() => {
 .user-avatar {
   flex-shrink: 0;
   background: var(--yt-red);
-  color: var(--yt-dark-text);
+  color: var(--yt-text-on-dark);
 }
 .user-info {
   flex: 1;

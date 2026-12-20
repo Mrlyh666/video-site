@@ -60,6 +60,7 @@
      深浅两套都跟随 Element 调色板。 */
   --yt-status-warn-bg: #fff7e6;
   --yt-status-warn-fg: #b26a00;
+  --yt-status-warn-fg-alt: #8a5300;
   --yt-status-warn-border: #ffe0a3;
   --yt-status-info-bg: #f0f5ff;
   --yt-status-info-fg: #1c4dbd;
@@ -87,6 +88,10 @@
   --yt-bg-placeholder: #f0f0f0;
   --yt-chip-bg: #f4f4f4;
   --yt-chip-bg-hover: #e8e8e8;
+  --yt-osb-hidden-border: #e0e0e0;
+  --yt-osb-hidden-text: #595959;
+  --yt-link-soft: #6090ff;
+  --yt-text-subtle: #909399;
   /* AdminDashboard recent-card 边框：原字面量 #e8e8e8 的等值变量（浅色页面，
      深色块配套值 #303030） */
   --yt-admin-card-border: #e8e8e8;
@@ -224,6 +229,7 @@ html[data-theme="dark"] {
   /* 状态色：深底亮字 */
   --yt-status-warn-bg: #292218;
   --yt-status-warn-fg: #ebb563;
+  --yt-status-warn-fg-alt: #ebb563;
   --yt-status-warn-border: #533f20;
   --yt-status-info-bg: #18222b;
   --yt-status-info-fg: #66b1ff;
@@ -252,6 +258,10 @@ html[data-theme="dark"] {
   --yt-bg-placeholder: #303030;
   --yt-chip-bg: #2f2f2f;
   --yt-chip-bg-hover: #3a3a3a;
+  --yt-osb-hidden-border: #3a3a3a;
+  --yt-osb-hidden-text: #aaaaaa;
+  --yt-link-soft: #8ab4f8;
+  --yt-text-subtle: #909399;
   --yt-admin-card-border: #303030;
 }
 

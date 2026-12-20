@@ -615,7 +615,7 @@ async function loadTagOptions() {
 .visibility-tip {
   width: 100%;
   font-size: 12px;
-  color: var(--yt-text-muted);
+  color: var(--yt-text-subtle);
   margin-top: 4px;
   line-height: 1.5;
 }

@@ -200,7 +200,7 @@ onMounted(() => {
 .notif-avatar {
   flex-shrink: 0;
   background: var(--yt-red);
-  color: var(--yt-dark-text);
+  color: var(--yt-text-on-dark);
 }
 .notif-body {
   flex: 1;

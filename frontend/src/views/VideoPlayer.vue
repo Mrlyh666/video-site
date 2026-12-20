@@ -1347,7 +1347,7 @@ watch(() => route.params.id, () => {
 .osb-pending {
   background: var(--yt-status-warn-bg);
   border: 1px solid var(--yt-status-warn-border);
-  color: var(--yt-status-warn-fg);
+  color: var(--yt-status-warn-fg-alt);
 }
 
 .osb-rejected {
@@ -1358,8 +1358,8 @@ watch(() => route.params.id, () => {
 
 .osb-hidden {
   background: var(--yt-bg-inset);
-  border: 1px solid var(--yt-border);
-  color: var(--yt-text-muted);
+  border: 1px solid var(--yt-osb-hidden-border);
+  color: var(--yt-osb-hidden-text);
 }
 
 .osb-private {
@@ -1905,7 +1905,7 @@ watch(() => route.params.id, () => {
 }
 .uploader-avatar {
   background: var(--yt-red);
-  color: var(--yt-dark-text);
+  color: var(--yt-text-on-dark);
   font-size: 20px;
   font-weight: bold;
   flex-shrink: 0;
@@ -2054,7 +2054,7 @@ watch(() => route.params.id, () => {
 .comment-avatar {
   flex-shrink: 0;
   background: var(--yt-red);
-  color: var(--yt-dark-text);
+  color: var(--yt-text-on-dark);
   font-size: 14px;
 }
 .comment-input {
@@ -2192,7 +2192,7 @@ watch(() => route.params.id, () => {
 .related-avatar {
   flex-shrink: 0;
   background: var(--yt-red);
-  color: var(--yt-dark-text);
+  color: var(--yt-text-on-dark);
   font-size: 9px;
 }
 .related-views {

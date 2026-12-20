@@ -457,7 +457,7 @@ onUnmounted(() => {
   border: none;
   border-radius: 24px;
   background: var(--yt-red);
-  color: var(--yt-dark-text);
+  color: var(--yt-text-on-dark);
   font-size: 14px;
   font-weight: 500;
   cursor: pointer;

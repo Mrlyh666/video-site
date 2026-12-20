@@ -5,7 +5,7 @@
       <div class="logo">
         <svg class="logo-icon" width="28" height="20" viewBox="0 0 28 20" fill="none">
           <rect width="28" height="20" rx="5" fill="currentColor"/>
-          <path d="M11 6L18 10L11 14V6z" style="fill: var(--yt-dark-text)"/>
+          <path d="M11 6L18 10L11 14V6z" style="fill: var(--yt-text-on-dark)"/>
         </svg>
         <span class="logo-text">视频站</span>
       </div>

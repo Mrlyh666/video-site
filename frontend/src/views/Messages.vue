@@ -535,7 +535,7 @@ onUnmounted(() => {
 }
 .unread-badge {
   background: var(--yt-red);
-  color: var(--yt-dark-text);
+  color: var(--yt-text-on-dark);
   font-size: 12px;
   padding: 2px 8px;
   border-radius: 10px;
@@ -567,7 +567,7 @@ onUnmounted(() => {
 }
 .conv-avatar {
   background: var(--yt-red);
-  color: var(--yt-dark-text);
+  color: var(--yt-text-on-dark);
 }
 .online-dot {
   position: absolute;
@@ -614,7 +614,7 @@ onUnmounted(() => {
 }
 .conv-unread {
   background: var(--yt-red);
-  color: var(--yt-dark-text);
+  color: var(--yt-text-on-dark);
   font-size: 11px;
   padding: 1px 6px;
   border-radius: 8px;
@@ -678,7 +678,7 @@ onUnmounted(() => {
 }
 .chat-avatar {
   background: var(--yt-red);
-  color: var(--yt-dark-text);
+  color: var(--yt-text-on-dark);
 }
 .chat-title-wrapper {
   display: flex;
@@ -716,7 +716,7 @@ onUnmounted(() => {
 }
 .load-more-hint span {
   font-size: 13px;
-  color: var(--yt-link);
+  color: var(--yt-link-soft);
   cursor: pointer;
 }
 .date-divider {
@@ -743,7 +743,7 @@ onUnmounted(() => {
 .msg-avatar {
   flex-shrink: 0;
   background: var(--yt-red);
-  color: var(--yt-dark-text);
+  color: var(--yt-text-on-dark);
   font-size: 14px;
 }
 .message-row.mine .msg-avatar {
