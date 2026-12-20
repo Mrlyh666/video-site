@@ -36,12 +36,12 @@ backend/src/main/resources/
 └── static/                                  线上包内的前端 dist（构建时拷入）
 
 frontend/src/
-├── views/         10 个用户端页面 + views/admin/ 7 个管理端页面（dashboard/users/videos/comments/audit-rules/ai-settings/login）
-├── components/    AppLayout · AppHeader · AppSidebar · AdminLayout · VideoCard · DanmakuLayer · danmakuUtils
+├── views/         11 个用户端页面（含 ch29 的 Settings 设置页）+ views/admin/ 7 个管理端页面（dashboard/users/videos/comments/audit-rules/ai-settings/login）
+├── components/    AppLayout · AppHeader · AppSidebar · AdminLayout · VideoCard · DanmakuLayer · AppBackground（ch29 背景层）· danmakuUtils
 ├── api/           request.js（axios 实例 + 拦截器）+ 9 个业务模块（video/upload/social/collection/danmaku/notification/search/tag/admin；ch28 的 AI 设置接口在 admin.js）
 ├── stores/        user · admin · ws
-├── composables/   useDanmakuSettings · useVideoVolume · useSearchHistory
-└── utils/         highlight.js（关键词高亮切分）· reviewHint.js（AI 审核提示解析与文案）
+├── composables/   useAppearance（ch29 外观单例）· useDanmakuSettings · useVideoVolume · useSearchHistory
+└── utils/         appearanceAttrs.js / appearanceBg.js（ch29 外观模型与背景图存储）· highlight.js（关键词高亮切分）· reviewHint.js（AI 审核提示解析与文案）· visibility.js（ch29 私密视频徽标）
 
 deploy/            docker-compose.yml · docker-deploy.sh · nginx.conf / nginx-docker.conf · 备份脚本
 scripts/           verify.ps1（前后端一键验收）· new-chapter-worktree.sh
@@ -63,7 +63,7 @@ Controller (HTTP/JSON) ──→ Service (业务 + 事务) ──→ Mapper (MyB
 - Service 之间可互相调用，但**不要形成环**（`CommentService` → `NotificationService` → `WsHandler` 是单向的）。
 - 跨模块读数据优先走各自的 Service 方法（如 `VideoService.getVideoDetail`），不要直接注入别人的 Mapper。
 
-## 4. 六条关键链路
+## 4. 关键链路
 
 ### 4.1 认证（JWT）
 
@@ -148,6 +148,26 @@ Controller (HTTP/JSON) ──→ Service (业务 + 事务) ──→ Mapper (MyB
 - **通知文案**：审核通过时按可见性区分（`AdminService.approveNotificationContent`）——公开视频「审核通过，已公开」，私密视频「已设为私密，可在我的主页管理」。
 - **前端**：`Upload.vue` 可见性单选（默认公开）；`UserProfile.vue` 私密徽标 + 转公开/设私密（仅自己主页可见）；`VideoPlayer.vue` 私密徽标 + 切换按钮（作者预览票据条件扩为 owner && (未过审 || PRIVATE)）；`VideoCard.vue`/`AdminVideos.vue` 私密徽标。徽标/置灰逻辑集中在 `utils/visibility.js`（`cardStatusTags` / `flipToPublicDisabledReason` / `uploadSuccessMessage`）。
 
+### 4.9 主题与外观（ch29）
+
+**纯前端、零后端**：偏好存 localStorage `appearance-settings`，背景图存 IndexedDB `appearance-bg`（无表结构变更）。链路：
+
+```
+index.html 预置脚本（head 内联 IIFE，早于 Vue 挂载，防首屏白闪；与 computeHtmlAttrs 必须逐条一致）
+  → main.js initAppearance()（读档 + 挂 prefers-color-scheme / prefers-reduced-motion 监听）
+  → useAppearance.apply() 写 <html> 的 data-theme / dark / data-accent / data-motion / data-density
+  → theme.css 变量（:root 只增不改；html[data-theme="dark"]；5 个 accent 块；html[data-motion="reduce"]）
+  → 组件引用 var(--yt-*)
+```
+
+- `utils/appearanceAttrs.js` 是外观模型与校验（纯函数）；`composables/useAppearance.js` 是模块级单例——`update(path, value)` 非法值不写入、不持久化、不生效并返回 false。
+- **播放偏好不在外观模型里**：弹幕/音量仍归 `useDanmakuSettings` / `useVideoVolume` 的 `danmaku-settings` / `video-volume` 两个 key，设置页「播放」分组直接调它们，不做副本（否则播放器里改了、设置页显示旧值）。
+- 深色区域（页头/后台/播放器控制条）用 `:root` 里**不参与切换**的 `--yt-dark-*` 变量；Element 深色覆盖靠 `html[data-accent="x"], html.dark[data-accent="x"]` 两段选择器压过 `html.dark`（0,1,1）的特异度。
+- 两道闸门：`themeGuard`（全部 .vue 禁裸 hex，`CONVERTED_FILES` 必须等于 `collectVueFiles()`）+ `themeContract`（theme.css 变量登记/一致性校验）；减少动效对弹幕豁免用 `:not(.danmaku-layer):not(.danmaku-layer *)` 排除（弹幕时长是内联样式，无法从样式表恢复）。
+- 背景层 `components/AppBackground.vue` 挂在 `App.vue`（非 AppLayout，登录/注册也有背景），`/admin/*` 不渲染；IndexedDB 不可用时降级不渲染。
+- 设置页 `/settings`（`meta.requiresAuth:false`，改坏外观可自救）；侧边栏形态优先级：`<768` 完整栏 > `768–1023` 迷你栏 > 会话级 `sidebarOverride ?? layout.sidebar`（auto 时首页迷你），约束优先于偏好。
+- 决策与踩坑详见 `dev-notes/ch29-appearance-settings.md`。
+
 ## 5. 启动与数据库迁移
 
 - 无 Flyway。**DDL 变更必须同时改 `schema.sql`（新库）和 `VideoSchemaMigration.run()`（已有库，启动时幂等执行）**。
@@ -162,7 +182,8 @@ Controller (HTTP/JSON) ──→ Service (业务 + 事务) ──→ Mapper (MyB
 - 状态：`stores/user.js`（token/用户信息/登录登出）、`stores/admin.js`、`stores/ws.js`（连接、消息分发、未读数）。
 - 请求：`api/request.js` 统一 baseURL `/api`、注入 token、401 清理登录态并跳登录、错误统一 `ElMessage.error`（带 `silent: true` 的请求不弹，如 AI 重跑）。
 - 组件：`AppLayout`（顶栏+侧边栏+`<router-view>`）、`AdminLayout`、`VideoCard`、`DanmakuLayer`（弹幕渲染）。
-- 工具：`utils/reviewHint.js`（ch26，把 `review_hint` JSON 翻成 tag/文案，含「分析中／不可用」推断）；`utils/visibility.js`（ch29，卡片状态徽标 `cardStatusTags`、转公开置灰原因 `flipToPublicDisabledReason`、上传成功提示 `uploadSuccessMessage`）。
+- 工具：`utils/reviewHint.js`（ch26，把 `review_hint` JSON 翻成 tag/文案，含「分析中／不可用」推断）；`utils/visibility.js`（ch29，卡片状态徽标 `cardStatusTags`、转公开置灰原因 `flipToPublicDisabledReason`、上传成功提示 `uploadSuccessMessage`）；`utils/appearanceAttrs.js`（ch29，外观模型/校验纯函数）+ `utils/appearanceBg.js`（ch29，背景图 IndexedDB 存取与压缩）。
+- 外观与主题（ch29）：`composables/useAppearance.js`（模块级单例，读写 localStorage `appearance-settings`）、`components/AppBackground.vue`（背景层，挂 `App.vue`，`/admin/*` 不渲染）、`views/Settings.vue`（设置页）。链路与取舍见 §4.9 与 `dev-notes/ch29-appearance-settings.md`。
 - 视频播放器 `views/VideoPlayer.vue` 是最大单文件（弹幕层、播放控制、音量/弹幕设置、作者预览态）。
 
 ## 7. 部署形态

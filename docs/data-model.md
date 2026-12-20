@@ -169,3 +169,18 @@ review_status / review_reason / reviewer_id / reviewed_at / is_deleted / is_hidd
 后续章节追加：`video_embeddings` 建表（ch24）、`videos.review_hint` 加列 + `audit_rules` 建表 + 12 条种子规则（ch26，按 title 判重幂等）、`video_tags` 建表 + `video_uploads.tags` 加列（ch27，`createVideoTagTableIfNotExists` / `addVideoUploadTagsColumnIfNotExists`）、`app_config` 建表（ch28，`createTableIfNotExists`）+ `AiSettingsInitializer` 启动补种 18 个键（只插缺失键，幂等）、`videos.visibility` + `video_uploads.visibility` 加列与存量回填 PUBLIC（ch29，`addVisibilityColumnIfNotExists` / `backfillVisibility`）。
 
 > 验证迁移是否生效：看启动日志「数据库迁移完成/跳过：…」；查列：`SHOW COLUMNS FROM videos LIKE 'review%';`；ch26 另查 `SHOW COLUMNS FROM videos LIKE 'review_hint';`、`SELECT COUNT(*) FROM audit_rules;`（应为 12）；ch27 另查 `SHOW TABLES LIKE 'video_tags';`、`SHOW INDEX FROM video_tags;`、`SHOW COLUMNS FROM video_uploads LIKE 'tags';`；ch28 另查 `SELECT COUNT(*) FROM app_config;`（补种后应为 18）；ch29 另查 `SHOW COLUMNS FROM videos LIKE 'visibility';`、`SHOW COLUMNS FROM video_uploads LIKE 'visibility';`。
+
+ch29 外观与偏好设置章（2026-12-19）：**纯前端实现，无表结构变更**——外观偏好存 localStorage，背景图存 IndexedDB，见下节。
+
+## 前端本地存储（非数据库）
+
+数据库之外的持久化都在浏览器本地，换浏览器/清缓存即失（纯前端设计的既定取舍）：
+
+| 位置 | key / 库 | 内容 | 写入方 |
+|---|---|---|---|
+| localStorage | `appearance-settings` | 外观模型 JSON：`theme` / `accent` / `reduceMotion` / `background`（type/solid/gradient/imageId/blur/dim/scope）/ `layout`（sidebar/density）。逐字段白名单校验，非法值不写入 | `useAppearance.update()`（`utils/appearanceAttrs.js` 校验） |
+| localStorage | `danmaku-settings` | 弹幕开关/透明度/速度/密度/颜色等播放偏好 | `useDanmakuSettings`（播放器与设置页共用，**不存副本**） |
+| localStorage | `video-volume` | 音量/静音 | `useVideoVolume` |
+| IndexedDB | 库 `appearance-bg`，store `images` | 背景图 Blob（压缩后长边 ≤1920px JPEG q0.82，单图 ≤20MB），主键 `bg_<ts36>_<rand>` | `utils/appearanceBg.js`；`appearance-settings.background.imageId` 指向它 |
+
+另有登录态 `localStorage.token` / `admin_token`（见 architecture.md §4.1），不属于偏好数据。
