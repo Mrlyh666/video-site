@@ -338,3 +338,20 @@ html[data-density="compact"] {
   --yt-grid-min: 240px;
   --yt-grid-gap: 12px;
 }
+
+/* ===== 第29章：减少动效（弹幕豁免） =====
+   属性由 useAppearance 的 apply() 写到 <html> 上（data-motion="reduce"，
+   关闭时 removeAttribute），所以本块只在偏好开启时生效，默认浅色零变化。
+   用 :not() 把 .danmaku-layer 及其后代排除在匹配集合之外，而不是"之后再写
+   一条更高特异度的覆盖"：弹幕每条的时长是 DanmakuLayer itemStyle() 写进
+   style 的内联 animationDuration，内联值无法从样式表恢复（revert /
+   revert-layer 回到的是 UA/用户层，不是内联）——只有让规则根本不匹配弹幕
+   元素，内联时长才继续生效，减少动效开启时弹幕照常滚动。 */
+html[data-motion="reduce"] *:not(.danmaku-layer):not(.danmaku-layer *),
+html[data-motion="reduce"] *:not(.danmaku-layer):not(.danmaku-layer *)::before,
+html[data-motion="reduce"] *:not(.danmaku-layer):not(.danmaku-layer *)::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
