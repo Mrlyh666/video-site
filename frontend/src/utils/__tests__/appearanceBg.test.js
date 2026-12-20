@@ -65,10 +65,13 @@ function createFakeIdbFactory() {
     }
   }
 
+  const openCalls = []
   const factory = {
     __data: data,
     __writtenKeys: writtenKeys,
-    open(name) {
+    __openCalls: openCalls,
+    open(name, version) {
+      openCalls.push({ name, version })
       const req = { result: undefined, error: null, onsuccess: null, onerror: null, onupgradeneeded: null }
       queueMicrotask(() => {
         try {
@@ -110,6 +113,11 @@ describe('appearanceBg IndexedDB 存取', () => {
     const db = await openBgDb(idbFactory)
     expect(db).toBeTruthy()
     expect(db.close).not.toHaveBeenCalled()
+  })
+
+  it('openBgDb 以显式版本号 1 打开库', async () => {
+    await openBgDb(idbFactory)
+    expect(idbFactory.__openCalls).toEqual([{ name: BG_DB_NAME, version: 1 }])
   })
 
   it('openBgDb 没有 IndexedDB 时拒绝，错误包含 IndexedDB 不可用', async () => {

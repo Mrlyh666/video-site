@@ -153,6 +153,41 @@ describe('AppBackground', () => {
     expect(wrapper.find('.app-bg').attributes('style')).toContain('--bg-blur: 12px')
   })
 
+  it('模糊滤镜写入根层 style：blur=4 时为 blur(4px)', async () => {
+    settings.value = sanitize({ background: { type: 'gradient', gradient: 'ocean', blur: 4 } })
+    const wrapper = mountBg()
+    await nextTick()
+    expect(wrapper.find('.app-bg').attributes('style')).toContain('blur(4px)')
+  })
+
+  it('blur=0 时滤镜为 blur(0px)（无视觉模糊，不报错）', async () => {
+    settings.value = sanitize({ background: { type: 'solid', solid: '#123456', blur: 0 } })
+    const wrapper = mountBg()
+    await nextTick()
+    expect(wrapper.find('.app-bg').attributes('style')).toContain('blur(0px)')
+  })
+
+  it('blur/dim 变化只更新样式：不重载图片、不释放当前 objectURL', async () => {
+    loadBgImageMock.mockResolvedValue(new Blob(['img'], { type: 'image/png' }))
+    settings.value = sanitize({ background: { type: 'image', imageId: 'id-1', blur: 2, dim: 0.2 } })
+    const wrapper = mountBg()
+    await flushPromises()
+    expect(loadBgImageMock).toHaveBeenCalledTimes(1)
+    const src = wrapper.find('img.app-bg-image').attributes('src')
+
+    settings.value.background.blur = 10
+    settings.value.background.dim = 0.6
+    await nextTick()
+    await flushPromises()
+
+    expect(loadBgImageMock).toHaveBeenCalledTimes(1)
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled()
+    expect(wrapper.find('img.app-bg-image').attributes('src')).toBe(src)
+    expect(wrapper.find('.app-bg').attributes('style')).toContain('--bg-blur: 10px')
+    expect(wrapper.find('.app-bg').attributes('style')).toContain('blur(10px)')
+    expect(wrapper.find('.app-bg-dim').attributes('style')).toContain('opacity: 0.6')
+  })
+
   it('卸载时释放 objectURL', async () => {
     loadBgImageMock.mockResolvedValue(new Blob(['img'], { type: 'image/png' }))
     settings.value = sanitize({ background: { type: 'image', imageId: 'id-1' } })

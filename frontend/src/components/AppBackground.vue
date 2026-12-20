@@ -2,7 +2,7 @@
   <div
     v-if="visible"
     class="app-bg"
-    :style="{ '--bg-blur': blurValue }"
+    :style="{ '--bg-blur': blurValue, filter: `blur(${blurValue})` }"
     aria-hidden="true"
   >
     <div
@@ -84,7 +84,10 @@ function applyBackground() {
     })
 }
 
-watch(() => settings.value.background, applyBackground, { immediate: true, deep: true })
+// 只有背景类型或图片主键变化才走完整重载（revoke 旧 URL + 读 IndexedDB）；
+// blur/dim/gradient 等纯样式字段由 computed 绑定直接响应，不挂 watcher，
+// 避免图片模式下拖动滑块每档都重载一次（闪烁 + 多余 IDB 读）。
+watch([() => background.value.type, () => background.value.imageId], applyBackground, { immediate: true })
 
 onUnmounted(() => {
   loadSeq.value += 1
@@ -94,7 +97,8 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-/* 模糊通过外扩 inset 实现：层级在内容之下（z-index: -1），不拦截任何指针事件 */
+/* 模糊滤镜写在根层内联样式上（与 --bg-blur 同源，见 template 绑定）；外扩 inset 防边缘露白。
+   层级在内容之下（z-index: -1），不拦截任何指针事件 */
 .app-bg {
   position: fixed;
   inset: calc(-1 * var(--bg-blur));

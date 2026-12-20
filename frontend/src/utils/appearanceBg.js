@@ -34,7 +34,8 @@ export function openBgDb(idbFactory = globalThis.indexedDB) {
     }
     let req
     try {
-      req = idbFactory.open(BG_DB_NAME)
+      // 显式版本号 1：给将来升级 store 结构留版本管理抓手
+      req = idbFactory.open(BG_DB_NAME, 1)
     } catch (err) {
       reject(wrapUnavailable(err))
       return
