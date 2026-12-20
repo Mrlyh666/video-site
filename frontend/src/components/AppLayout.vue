@@ -18,10 +18,12 @@ import { useRouter, useRoute } from 'vue-router'
 import AppHeader from './AppHeader.vue'
 import AppSidebar from './AppSidebar.vue'
 import { useWsStore } from '../stores/ws'
+import { useAppearance } from '../composables/useAppearance'
 
 const router = useRouter()
 const route = useRoute()
 const wsStore = useWsStore()
+const { settings } = useAppearance()
 
 // 移动端检测（宽度存 ref，768–1023 的中等宽度还要用来切迷你栏）
 const viewportWidth = ref(window.innerWidth)
@@ -32,9 +34,23 @@ const sidebarOpen = ref(false)
 // 否则 240px 完整栏会把内容区压得只剩 2 列卡片。
 // 移动端抽屉只有一种形态：任何页面都渲染完整版，
 // 否则「首页进抽屉」是图标版、「搜索页进抽屉」是图文版，同一个抽屉两套样式。
-const miniSidebar = computed(
-  () => !isMobile.value && (route.path === '/' || viewportWidth.value < 1024)
-)
+// ch29：桌面端形态还可由用户偏好（layout.sidebar）指定。三条约束的优先级：
+// 移动端恒完整栏 / 768–1023 恒迷你栏这两条优先于偏好，首页默认迷你栏（auto）在显式偏好下让位。
+// 汉堡切换只改会话临时状态 sidebarOverride，不写回偏好存储；偏好变更时临时状态作废。
+const sidebarOverride = ref(null) // null | 'expanded' | 'mini'
+const miniSidebar = computed(() => {
+  if (isMobile.value) return false
+  if (viewportWidth.value < 1024) return true
+  const pref = sidebarOverride.value ?? settings.value.layout.sidebar
+  if (pref === 'expanded') return false
+  if (pref === 'mini') return true
+  return route.path === '/'
+})
+
+// 用户在设置页改侧边栏偏好时，丢弃会话临时状态，立刻跟随新偏好
+watch(() => settings.value.layout.sidebar, () => {
+  sidebarOverride.value = null
+})
 
 function handleResize() {
   viewportWidth.value = window.innerWidth
@@ -65,8 +81,9 @@ function closeSidebar() {
 function toggleSidebar() {
   if (isMobile.value) {
     sidebarOpen.value ? closeSidebar() : (sidebarOpen.value = true)
-  } else if (!miniSidebar.value) {
-    router.push('/')
+  } else {
+    // 桌面端：在当前形态与另一种形态间切换（只改会话临时状态，不写回偏好）
+    sidebarOverride.value = miniSidebar.value ? 'expanded' : 'mini'
   }
 }
 
