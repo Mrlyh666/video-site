@@ -51,6 +51,8 @@
   --yt-dark-pill-hover: #e5e5e5;
   /* VideoCard 占位渐变终点：原字面量 #d0d0d0 的等值变量，不参与主题切换 */
   --yt-dark-placeholder-end: #d0d0d0;
+  /* AdminLogin 页面渐变终点：原字面量 #1a1a1a 的等值变量，不参与主题切换 */
+  --yt-dark-login-gradient-end: #1a1a1a;
 
   /* 状态色（浅色值取自现有字面量，替换成变量后不变像素） */
   /* 例外：--yt-status-success-border 目前没有任何 .vue 用到，没有可对齐的字面量，
@@ -85,6 +87,9 @@
   --yt-bg-placeholder: #f0f0f0;
   --yt-chip-bg: #f4f4f4;
   --yt-chip-bg-hover: #e8e8e8;
+  /* AdminDashboard recent-card 边框：原字面量 #e8e8e8 的等值变量（浅色页面，
+     深色块配套值 #303030） */
+  --yt-admin-card-border: #e8e8e8;
 
   /* Element Plus 主题色覆盖 - YouTube Red */
   --el-color-primary: #FF0000;
@@ -247,6 +252,7 @@ html[data-theme="dark"] {
   --yt-bg-placeholder: #303030;
   --yt-chip-bg: #2f2f2f;
   --yt-chip-bg-hover: #3a3a3a;
+  --yt-admin-card-border: #303030;
 }
 
 /* ===== 第29章：主题色（5 套） ===== */

@@ -112,7 +112,7 @@ onMounted(fetchStats)
 }
 
 .stat-card {
-  background: #fff;
+  background: var(--yt-bg-surface);
   border-radius: 8px;
   padding: 20px;
   text-align: center;
@@ -120,30 +120,30 @@ onMounted(fetchStats)
 }
 
 .stat-card-danger {
-  border-left: 3px solid #FF0000;
+  border-left: 3px solid var(--yt-red);
 }
 
 .stat-value {
   font-size: 28px;
   font-weight: 700;
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
 }
 
 .stat-label {
   font-size: 13px;
-  color: #606060;
+  color: var(--yt-text-secondary);
   margin-top: 4px;
 }
 
 .recent-card {
   margin-top: 20px;
-  border: 1px solid #e8e8e8;
+  border: 1px solid var(--yt-admin-card-border);
 }
 
 .card-title {
   font-size: 16px;
   font-weight: 500;
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
 }
 
 .table-avatar {

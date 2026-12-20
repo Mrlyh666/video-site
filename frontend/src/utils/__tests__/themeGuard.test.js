@@ -1,9 +1,10 @@
 /**
  * 第29章 Task 3：颜色闸门（themeGuard）。
  *
- * 只对 CONVERTED_FILES 里的文件断言；另一个用例断言清单里每个路径真实存在。
+ * 只对 CONVERTED_FILES 里的文件断言；清单用例有两条：每个路径真实存在，以及
+ * 完整性闸门——清单排序后必须等于 src 下全部 `.vue`（排除 `__tests__`）排序后，
+ * 此后任何新增 `.vue` 不加入清单都会让闸门失败。
  * 新增已完成颜色变量化的 `.vue` 时，把路径（相对 frontend/src，用 `/` 分隔）追加到清单。
- * Task 5 起会再加一条完整性断言：清单必须等于 src 下全部 `.vue`（排除 `__tests__`）。
  *
  * 扫描范围（Ruling R4）：
  *   - `<style>` 块全文：任何十六进制颜色都要变量化，或在该行行尾标
@@ -42,6 +43,7 @@ export const CONVERTED_FILES = [
   'components/AppLayout.vue',
   'components/VideoCard.vue',
   'components/DanmakuLayer.vue',
+  'components/AdminLayout.vue',
   'views/Home.vue',
   'views/Collection.vue',
   'views/Search.vue',
@@ -51,7 +53,15 @@ export const CONVERTED_FILES = [
   'views/Register.vue',
   'views/Messages.vue',
   'views/UserProfile.vue',
-  'views/VideoPlayer.vue'
+  'views/VideoPlayer.vue',
+  'views/admin/AdminAuditRules.vue',
+  'views/admin/AdminComments.vue',
+  'views/admin/AdminDashboard.vue',
+  'views/admin/AdminLogin.vue',
+  'views/admin/AdminUsers.vue',
+  'views/admin/AdminVideos.vue',
+  'views/admin/AiSettings.vue',
+  'App.vue'
 ]
 
 const THEME_KEEP_CATEGORIES = ['dark-region', 'brand', 'decor']
@@ -166,6 +176,10 @@ describe('themeGuard 颜色闸门', () => {
     const allVueFiles = new Set(collectVueFiles())
     const missing = CONVERTED_FILES.filter((rel) => !allVueFiles.has(rel))
     expect(missing, '清单里路径相对 frontend/src，用 / 分隔').toEqual([])
+  })
+
+  it('CONVERTED_FILES 排序后等于 src 下全部 .vue（完整性闸门：新增 .vue 必须加入清单）', () => {
+    expect([...CONVERTED_FILES].sort()).toEqual(collectVueFiles())
   })
 
   const allVueFiles = new Set(collectVueFiles())
