@@ -48,6 +48,7 @@ export const CONVERTED_FILES = [
   'views/Home.vue',
   'views/Collection.vue',
   'views/Search.vue',
+  'views/Settings.vue',
   'views/Notifications.vue',
   'views/Upload.vue',
   'views/Login.vue',
