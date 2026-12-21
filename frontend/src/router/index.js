@@ -61,7 +61,7 @@ const routes = [
     path: '/settings',
     name: 'Settings',
     component: () => import('../views/Settings.vue'),
-    meta: { requiresAuth: false }
+    meta: { requiresAuth: true }
   },
   // ===== 管理员后台路由 =====
   {

@@ -391,3 +391,70 @@ describe('useAppearance 存储不可用', () => {
     expect(storage.has('appearance-settings')).toBe(false)
   })
 })
+
+describe('useAppearance 跨标签页同步（S8）', () => {
+  /** 模拟「另一个标签页」改了 localStorage 后浏览器派发的 storage 事件 */
+  function storageEvent(key) {
+    return new StorageEvent('storage', { key })
+  }
+
+  it('其他标签页改主题 → 本页 settings 与 html 属性同步', async () => {
+    const { useAppearance, initAppearance } = await loadModule()
+    const { settings } = useAppearance()
+    const el = document.documentElement
+    initAppearance()
+    expect(el.getAttribute('data-theme')).toBe('light')
+
+    // 另一标签页写入 dark 主题（本页 setItem 不会触发 storage，这里直接改存储再派发事件）
+    storage.set('appearance-settings', JSON.stringify({ ...DEFAULT_APPEARANCE, theme: 'dark', accent: 'blue' }))
+    globalThis.dispatchEvent(storageEvent('appearance-settings'))
+
+    expect(settings.value.theme).toBe('dark')
+    expect(settings.value.accent).toBe('blue')
+    expect(el.getAttribute('data-theme')).toBe('dark')
+    expect(el.classList.contains('dark')).toBe(true)
+  })
+
+  it('其他标签页 clear()（key=null）→ 重读存档回到默认值', async () => {
+    const { useAppearance, initAppearance } = await loadModule()
+    const { update, settings } = useAppearance()
+    const el = document.documentElement
+    update('theme', 'dark')
+    initAppearance()
+    expect(el.getAttribute('data-theme')).toBe('dark')
+
+    storage.clear()
+    globalThis.dispatchEvent(storageEvent(null))
+
+    expect(settings.value).toEqual(DEFAULT_APPEARANCE)
+    expect(el.getAttribute('data-theme')).toBe('light')
+    expect(el.classList.contains('dark')).toBe(false)
+  })
+
+  it('无关 key 的 storage 事件不动作', async () => {
+    const { useAppearance, initAppearance } = await loadModule()
+    const { update, settings } = useAppearance()
+    update('theme', 'dark')
+    initAppearance()
+
+    globalThis.dispatchEvent(storageEvent('danmaku-settings'))
+
+    expect(settings.value.theme).toBe('dark')
+  })
+
+  it('重复调用 initAppearance 不重复挂 storage 监听', async () => {
+    const { initAppearance } = await loadModule()
+    const storageListeners = []
+    const original = globalThis.addEventListener
+    globalThis.addEventListener = vi.fn((type, cb) => {
+      if (type === 'storage') storageListeners.push(cb)
+    })
+    try {
+      initAppearance()
+      initAppearance()
+      expect(storageListeners.length).toBe(1)
+    } finally {
+      globalThis.addEventListener = original
+    }
+  })
+})

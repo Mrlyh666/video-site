@@ -278,11 +278,11 @@ describe('Settings 恢复默认', () => {
 })
 
 describe('Settings 路由', () => {
-  it('/settings 已注册：name === Settings 且 meta.requiresAuth === false', async () => {
+  it('/settings 已注册：name === Settings 且 meta.requiresAuth === true（S9：登录后才可用）', async () => {
     const router = (await import('../../router/index.js')).default
     const route = router.getRoutes().find((r) => r.name === 'Settings')
     expect(route).toBeTruthy()
     expect(route.path).toBe('/settings')
-    expect(route.meta.requiresAuth).toBe(false)
+    expect(route.meta.requiresAuth).toBe(true)
   })
 })

@@ -154,6 +154,18 @@ function resetGroup(group) {
 let initialized = false
 
 /**
+ * 跨标签页同步（S8）：storage 事件只发给「同源的其他」标签页，本页 setItem 不触发，
+ * 所以不会和 update() 自己形成回环。key 为 null 表示另一页 clear() 了整个 localStorage，
+ * 此时重读存档：键没了就自然回到默认值。
+ * @param {StorageEvent} e
+ */
+function onStorage(e) {
+  if (e.key !== APPEARANCE_STORAGE_KEY && e.key !== null) return
+  settings.value = sanitize(readRaw())
+  apply()
+}
+
+/**
  * 应用一次当前设置并挂上系统偏好监听（`theme`/`reduceMotion` 为 `system` 时跟随系统）。
  * 重复调用不会重复挂监听。
  */
@@ -164,6 +176,7 @@ export function initAppearance() {
   const onChange = () => apply()
   listenMedia(mqlDark, onChange)
   listenMedia(mqlMotion, onChange)
+  globalThis.addEventListener?.('storage', onStorage)
 }
 
 /**
