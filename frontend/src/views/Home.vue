@@ -338,8 +338,8 @@ onUnmounted(() => {
   position: sticky;
   top: 0;
   z-index: 50;
-  background: #fff;
-  border-bottom: 1px solid #e5e5e5;
+  background: var(--yt-bg-surface);
+  border-bottom: 1px solid var(--yt-border);
 }
 .category-scroll {
   display: flex;
@@ -358,22 +358,22 @@ onUnmounted(() => {
   padding: 8px 16px;
   border-radius: 8px;
   font-size: 14px;
-  color: #606060;
+  color: var(--yt-text-secondary);
   cursor: pointer;
   white-space: nowrap;
   transition: all 0.2s;
   flex-shrink: 0;
 }
 .category-item:hover {
-  background: #f2f2f2;
-  color: #0f0f0f;
+  background: var(--yt-bg-surface-hover);
+  color: var(--yt-text-primary);
 }
 .category-item.active {
-  background: #0f0f0f;
-  color: #fff;
+  background: var(--yt-text-primary);
+  color: var(--yt-bg-surface);
 }
 .category-item.active:hover {
-  background: #0f0f0f;
+  background: var(--yt-text-primary);
 }
 .tag-label {
   white-space: nowrap;
@@ -409,16 +409,16 @@ onUnmounted(() => {
   align-items: center;
   padding: 8px 16px;
   cursor: pointer;
-  color: #606060;
+  color: var(--yt-text-secondary);
   font-size: 14px;
   border-radius: 8px;
-  border: 1px dashed #d9d9d9;
+  border: 1px dashed var(--yt-border-dashed);
   white-space: nowrap;
   transition: all 0.2s;
 }
 .category-add:hover {
-  color: #0f0f0f;
-  border-color: #0f0f0f;
+  color: var(--yt-text-primary);
+  border-color: var(--yt-text-primary);
 }
 
 /* 视频网格 - YouTube 风格 */
@@ -427,15 +427,15 @@ onUnmounted(() => {
 }
 .video-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 16px 16px;
+  grid-template-columns: repeat(auto-fill, minmax(var(--yt-grid-min), 1fr));
+  gap: var(--yt-grid-gap) var(--yt-grid-gap);
   min-height: 400px;
 }
 .empty {
   width: 100%;
   text-align: center;
   padding: 80px 0;
-  color: #606060;
+  color: var(--yt-text-secondary);
   grid-column: 1 / -1;
 }
 .pagination {
@@ -456,8 +456,8 @@ onUnmounted(() => {
   padding: 12px 20px;
   border: none;
   border-radius: 24px;
-  background: #fb7299;
-  color: #fff;
+  background: var(--yt-red);
+  color: var(--yt-text-on-dark);
   font-size: 14px;
   font-weight: 500;
   cursor: pointer;
@@ -465,7 +465,7 @@ onUnmounted(() => {
   transition: all 0.2s;
 }
 .shuffle-fab:hover:not(:disabled) {
-  background: #f25c88;
+  background: var(--yt-red-hover);
   transform: translateY(-2px);
   box-shadow: 0 6px 20px rgba(251, 114, 153, 0.5);
 }

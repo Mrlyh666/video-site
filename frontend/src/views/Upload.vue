@@ -585,7 +585,7 @@ async function loadTagOptions() {
 .header h1 {
   font-size: 20px;
   font-weight: 500;
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
   margin: 0;
 }
 .upload-card {
@@ -593,7 +593,7 @@ async function loadTagOptions() {
   border-radius: 12px;
 }
 .el-upload__tip {
-  color: #606060;
+  color: var(--yt-text-secondary);
   font-size: 13px;
   margin-top: 8px;
   line-height: 1.6;
@@ -615,7 +615,7 @@ async function loadTagOptions() {
 .visibility-tip {
   width: 100%;
   font-size: 12px;
-  color: #909399;
+  color: var(--yt-text-subtle);
   margin-top: 4px;
   line-height: 1.5;
 }
@@ -626,10 +626,10 @@ async function loadTagOptions() {
 }
 .task-item {
   padding: 12px 16px;
-  border: 1px solid #e5e5e5;
+  border: 1px solid var(--yt-border);
   border-radius: 8px;
   margin-bottom: 12px;
-  background: #fafafa;
+  background: var(--yt-surface-subtle);
 }
 .task-header {
   display: flex;
@@ -641,14 +641,14 @@ async function loadTagOptions() {
   flex: 1;
   font-size: 14px;
   font-weight: 500;
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .task-size {
   font-size: 12px;
-  color: #606060;
+  color: var(--yt-text-secondary);
   flex-shrink: 0;
 }
 .task-title-row {
@@ -659,7 +659,7 @@ async function loadTagOptions() {
 }
 .title-label {
   font-size: 13px;
-  color: #606060;
+  color: var(--yt-text-secondary);
   flex-shrink: 0;
 }
 .task-ai-hint {
@@ -668,8 +668,8 @@ async function loadTagOptions() {
   gap: 6px;
   padding: 8px 12px;
   margin-bottom: 8px;
-  background: #f7f9ff;
-  border: 1px dashed #c6d4f5;
+  background: var(--yt-ai-hint-bg);
+  border: 1px dashed var(--yt-ai-hint-border);
   border-radius: 6px;
 }
 .ai-desc,
@@ -681,11 +681,11 @@ async function loadTagOptions() {
   font-size: 13px;
 }
 .ai-label {
-  color: #7c8db5;
+  color: var(--yt-ai-hint-label);
   flex-shrink: 0;
 }
 .ai-text {
-  color: #303133;
+  color: var(--yt-ai-hint-text);
 }
 .ai-tag {
   cursor: pointer;
@@ -695,14 +695,14 @@ async function loadTagOptions() {
 }
 .task-status-text {
   font-size: 12px;
-  color: #606060;
+  color: var(--yt-text-secondary);
   margin-top: 4px;
 }
 .success-text {
-  color: #67c23a;
+  color: var(--yt-status-success-fg-alt);
 }
 .error-text {
-  color: #f56c6c;
+  color: var(--yt-status-error-fg);
 }
 
 /* 总体进度 */
@@ -711,7 +711,7 @@ async function loadTagOptions() {
 }
 .status-text {
   font-size: 13px;
-  color: #606060;
+  color: var(--yt-text-secondary);
   margin-top: 8px;
 }
 
@@ -726,13 +726,13 @@ async function loadTagOptions() {
 .upload-summary {
   margin-top: 24px;
   padding: 20px;
-  background: #f0f9eb;
+  background: var(--yt-status-success-bg);
   border-radius: 8px;
   text-align: center;
 }
 .upload-summary p {
   margin: 0 0 16px;
   font-size: 14px;
-  color: #67c23a;
+  color: var(--yt-status-success-fg-alt);
 }
 </style>

@@ -3,9 +3,9 @@
     <div class="login-card">
       <!-- YouTube Logo -->
       <div class="logo">
-        <svg width="28" height="20" viewBox="0 0 28 20" fill="none">
-          <rect width="28" height="20" rx="5" fill="#FF0000"/>
-          <path d="M11 6L18 10L11 14V6z" fill="#fff"/>
+        <svg class="logo-icon" width="28" height="20" viewBox="0 0 28 20" fill="none">
+          <rect width="28" height="20" rx="5" fill="currentColor"/>
+          <path d="M11 6L18 10L11 14V6z" style="fill: var(--yt-text-on-dark)"/>
         </svg>
         <span class="logo-text">视频站</span>
       </div>
@@ -71,14 +71,14 @@ const handleLogin = async () => {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #fff;
+  background: var(--yt-bg-surface);
   padding: 20px;
 }
 .login-card {
   width: 400px;
   max-width: 100%;
   padding: 40px 36px;
-  background: #fff;
+  background: var(--yt-bg-surface);
   border-radius: 16px;
   box-shadow: 0 1px 6px rgba(0,0,0,0.08);
 }
@@ -89,27 +89,31 @@ const handleLogin = async () => {
   gap: 4px;
   margin-bottom: 24px;
 }
+.logo-icon {
+  flex-shrink: 0;
+  color: var(--yt-red);
+}
 .logo-text {
   font-size: 20px;
   font-weight: 700;
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
   letter-spacing: -1px;
 }
 .title {
   text-align: center;
   font-size: 24px;
   font-weight: 500;
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
   margin: 0 0 24px 0;
 }
 .link-row {
   text-align: center;
   font-size: 14px;
-  color: #606060;
+  color: var(--yt-text-secondary);
   margin-top: 16px;
 }
 .link-row a {
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
   font-weight: 500;
   text-decoration: none;
   margin-left: 4px;

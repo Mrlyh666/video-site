@@ -70,15 +70,15 @@ function handleLogout() {
 .admin-layout {
   display: flex;
   min-height: 100vh;
-  background: #f0f0f0;
+  background: var(--yt-bg-page);
 }
 
 /* 侧边栏 */
 .admin-sidebar {
   width: 200px;
   flex-shrink: 0;
-  background: #0f0f0f;
-  color: #fff;
+  background: var(--yt-dark-bg);
+  color: var(--yt-dark-text);
   display: flex;
   flex-direction: column;
   position: sticky;
@@ -91,8 +91,8 @@ function handleLogout() {
   font-size: 18px;
   font-weight: 700;
   padding: 20px 24px;
-  color: #fff;
-  border-bottom: 1px solid #303030;
+  color: var(--yt-dark-text);
+  border-bottom: 1px solid var(--yt-dark-border);
 }
 
 .admin-nav {
@@ -103,25 +103,25 @@ function handleLogout() {
 .admin-nav-item {
   padding: 12px 24px;
   cursor: pointer;
-  color: #aaa;
+  color: var(--yt-dark-text-secondary);
   font-size: 14px;
   transition: all 0.2s;
 }
 
 .admin-nav-item:hover {
   background: rgba(255, 255, 255, 0.1);
-  color: #fff;
+  color: var(--yt-dark-text);
 }
 
 .admin-nav-item.active {
   background: rgba(255, 255, 255, 0.15);
-  color: #fff;
+  color: var(--yt-dark-text);
   font-weight: 500;
-  border-left: 3px solid #FF0000;
+  border-left: 3px solid var(--yt-red);
 }
 
 .admin-sidebar-footer {
-  border-top: 1px solid #303030;
+  border-top: 1px solid var(--yt-dark-border);
   padding: 12px 0;
 }
 
@@ -136,7 +136,7 @@ function handleLogout() {
 /* 顶栏 */
 .admin-header {
   height: 56px;
-  background: #0f0f0f;
+  background: var(--yt-dark-bg);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -147,7 +147,7 @@ function handleLogout() {
 }
 
 .admin-header-title {
-  color: #fff;
+  color: var(--yt-dark-text);
   font-size: 18px;
   font-weight: 500;
 }
@@ -159,7 +159,7 @@ function handleLogout() {
 }
 
 .admin-username {
-  color: #aaa;
+  color: var(--yt-dark-text-secondary);
   font-size: 14px;
 }
 

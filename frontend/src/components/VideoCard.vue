@@ -123,7 +123,7 @@ function formatTime(createdAt) {
   transform: scale(1.02);
 }
 .yt-video-card:hover .title {
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
 }
 
 /* 缩略图 */
@@ -131,7 +131,7 @@ function formatTime(createdAt) {
   position: relative;
   width: 100%;
   aspect-ratio: 16/9;
-  background: #e5e5e5;
+  background: var(--yt-border);
   border-radius: 12px;
   overflow: hidden;
 }
@@ -147,15 +147,15 @@ function formatTime(createdAt) {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, #e5e5e5, #d0d0d0);
-  color: #999;
+  background: linear-gradient(135deg, var(--yt-border), var(--yt-dark-placeholder-end));
+  color: #999; /* theme-keep: decor */
 }
 .duration {
   position: absolute;
   bottom: 8px;
   right: 8px;
   background: rgba(0, 0, 0, 0.8);
-  color: #fff;
+  color: var(--yt-dark-text);
   font-size: 12px;
   font-weight: 500;
   padding: 1px 6px;
@@ -177,7 +177,7 @@ function formatTime(createdAt) {
   font-size: 12px;
   font-weight: 600;
   line-height: 1.8;
-  color: #fff;
+  color: var(--yt-dark-text);
 }
 .status-tag.status-pending {
   background: rgba(230, 145, 0, 0.92);
@@ -216,7 +216,7 @@ function formatTime(createdAt) {
   font-weight: 500;
   line-height: 20px;
   margin: 0 0 4px 0;
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -224,7 +224,7 @@ function formatTime(createdAt) {
 }
 .channel-name {
   font-size: 12px;
-  color: #606060;
+  color: var(--yt-text-secondary);
   margin-bottom: 2px;
   cursor: pointer;
   display: -webkit-box;
@@ -236,7 +236,7 @@ function formatTime(createdAt) {
 .desc-snippet {
   font-size: 12px;
   line-height: 18px;
-  color: #606060;
+  color: var(--yt-text-secondary);
   margin: 0 0 4px 0;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -244,7 +244,7 @@ function formatTime(createdAt) {
   overflow: hidden;
 }
 .channel-name:hover {
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
 }
 
 /* ch27：视频标签小胶囊 */
@@ -259,8 +259,8 @@ function formatTime(createdAt) {
   line-height: 16px;
   padding: 0 6px;
   border-radius: 8px;
-  background: #f2f2f2;
-  color: #606060;
+  background: var(--yt-bg-surface-hover);
+  color: var(--yt-text-secondary);
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -268,18 +268,18 @@ function formatTime(createdAt) {
 }
 .stats {
   font-size: 12px;
-  color: #606060;
+  color: var(--yt-text-secondary);
   display: flex;
   align-items: center;
   gap: 4px;
 }
 .dot {
-  color: #909090;
+  color: var(--yt-text-muted);
 }
 
 /* 搜索高亮 - YouTube 风格红色 */
 :deep(.search-highlight) {
-  color: #FF0000;
+  color: var(--yt-red);
   background: transparent;
   font-weight: 600;
 }

@@ -261,3 +261,34 @@
 - **DSH 文件沙箱**：本机曾出现 `windows-acl workspace grant failed`，此时写文件走 `danger-full-access` 权限模式下运行（或修 ACL）。
 - **MySQL 客户端**：服务器上 `docker exec -i video-site-mysql mysql ...`；本地 `mysql --host=192.168.1.101 --user=root --password=1234 --default-character-set=utf8mb4`。
 - **zstd 会话文件**：读 DSH 历史会话 `.jsonl.zstd` 用 Python `zstandard` 解压，别用 `zstd.exe`（服务器上没有）。
+
+## 十、主题与外观（ch29）
+
+### 10.1 Element 深色文件的 `html.dark` 特异度压过 `:root`，主题色覆盖失效
+- **现象**：切到深色模式再选主题色，自写组件变色了，但 Element 的按钮/开关还是默认蓝。
+- **原因**：Element Plus 自带的 `theme-chalk/dark/css-vars.css` 用 `html.dark { --el-color-primary: … }`（特异度 0,1,1）覆盖主色，压过写在 `:root`（0,1,0）里的主题色覆盖——浅色下好好的，一开深色就被整段压回去。
+- **对策**：主题色覆盖写成两段选择器 `html[data-accent="x"], html.dark[data-accent="x"]`（0,2,1），同一份声明浅色/深色都生效；themeContract 逐 accent 块校验登记（ch29 T2，2026-12-19）。
+
+### 10.2 `var(--yt-hover-bg)` 这类「用了但没定义」的变量静默失效
+- **现象**：`VideoPlayer.vue` 写着 `var(--yt-hover-bg, #f2f2f2)`，但 theme.css 从未定义过 `--yt-hover-bg`——fallback 一直在悄悄接管，改变量表改不动它，页面看不出任何异常。
+- **原因**：`var()` 引用未定义变量**不报错**，静默回落 fallback；CSS 不会区分「变量是 #f2f2f2」和「变量不存在用了 fallback」。
+- **对策**：ch29 已在 `:root`（浅 #f2f2f2 / 深 #3a3a3a）补定义。新增变量先在 theme.css 登记（themeContract 有登记校验），删变量先全仓 grep 引用；看到 `var(--x, fallback)` 先确认 `--x` 真的存在（ch29 spec 勘查发现，2026-12-19）。
+
+### 10.3 深色区域不能参与主题切换
+- **现象**：把页头/播放器控制条的 #0f0f0f 批量替换成可切换变量后，切浅色主题时深色页头跟着变白，白字落在白底上。
+- **原因**：同一个 #0f0f0f 在浅色区是「正文色」、在深色区是「背景色」；语义替换前不分区，永久深色区域被错误纳入主题切换。
+- **对策**：真·永久深色区域（AppHeader 页头、AdminLayout、播放器控制条/全屏弹幕条）用 `:root` 里**不参与切换**的 `--yt-dark-*` 变量（`--yt-dark-bg/-text/-border/-player-bg/…`，themeGuard 的 `theme-keep: dark-region` 与 themeContract 前缀豁免配套）；普通页面才用 `html[data-theme="dark"]` 可切换变量（ch29 T3/T4，2026-12-19）。
+
+### 10.4 弹幕内联 `animation-duration` 不能被全局 `!important` 压制——要 `:not` 排除
+- **现象**：减少动效规则写成 `* { animation-duration: 0.001ms !important }` 后，开启减少动效，弹幕瞬间全部消失（直接停在屏外），而不是照常滚动。
+- **原因**：`DanmakuLayer.vue` 把每条弹幕的时长写进**内联** `style.animationDuration`；带 `!important` 的样式表规则会压过内联样式，弹幕被瞬移到动画终点（屏外），直到 setTimeout 把它移除。内联值无法从样式表「恢复」（`revert`/`revert-layer` 只回 UA/用户层）。
+- **对策**：规则改 `html[data-motion="reduce"] *:not(.danmaku-layer):not(.danmaku-layer *)`——让规则**不匹配**弹幕元素，内联时长自然继续生效（减少动效时弹幕照常滚动是刻意的）；`themeMotion.test.js` 文本断言锁住 `:not` 必须存在、规则体不得覆盖 `.danmaku-layer`（ch29 T8，2026-12-19）。
+
+### 10.5 背景图存 IndexedDB，不要存 localStorage
+- **现象/原因**：背景图是 Blob（单图上限 20MB），localStorage 只有 ~5MB 且只能存字符串（base64 再膨胀 33%），塞图片必炸配额，还会把其它偏好一起挤掉。
+- **对策**：`utils/appearanceBg.js` 存 IndexedDB `appearance-bg`（store `images`），写入前压缩（长边 ≤1920px、JPEG q0.82）；渲染用 objectURL，换图/卸载必须 `revokeObjectURL`；IndexedDB 不可用（隐私模式/配额）时降级为不渲染背景，其余设置不受影响（ch29 T6，2026-12-19）。
+
+### 10.6 「模糊」只做了外扩没做滤镜本体
+- **现象**：blur 滑块拖动毫无视觉效果，但代码注释写「模糊通过外扩 inset 实现」，单测还全绿。
+- **原因**：外扩 `inset: calc(-1 * var(--bg-blur))` 只是 blur 的防露白配套；没有 `filter: blur()` 时外扩对纯色/渐变/图片均不可见（图片仅被 cover 轻微放大）。jsdom 不执行 filter，单测断言不到。
+- **对策**：`.app-bg` 补 `filter: blur(var(--bg-blur))`；实现「视觉功能」先确认**效果本体**存在，别被自己的注释说服。顺带：deep watch 整个 background 对象会让拖滑块每档 revoke→重读 IndexedDB→闪烁，watch 只留 `[type, imageId]`（ch29 T6 复审 I1/M2，修复 `c735aad`，2026-12-19）。

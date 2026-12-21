@@ -109,10 +109,10 @@ watch(() => route.params.id, () => {
   display: flex;
   gap: 24px;
   margin-bottom: 32px;
-  background: #fff;
+  background: var(--yt-bg-surface);
   border-radius: 12px;
   padding: 24px;
-  border: 1px solid #e5e5e5;
+  border: 1px solid var(--yt-border);
 }
 .ch-cover {
   width: 240px;
@@ -120,7 +120,7 @@ watch(() => route.params.id, () => {
   border-radius: 8px;
   overflow: hidden;
   flex-shrink: 0;
-  background: #f0f0f0;
+  background: var(--yt-bg-placeholder);
   background-size: cover;
   background-position: center;
   display: flex;
@@ -144,16 +144,16 @@ watch(() => route.params.id, () => {
 .ch-name {
   font-size: 22px;
   font-weight: 500;
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
   margin: 0;
 }
 .ch-count {
   font-size: 14px;
-  color: #606060;
+  color: var(--yt-text-secondary);
 }
 .ch-desc {
   font-size: 14px;
-  color: #606060;
+  color: var(--yt-text-secondary);
   margin: 0 0 16px 0;
   line-height: 1.6;
 }
@@ -168,7 +168,7 @@ watch(() => route.params.id, () => {
   align-items: center;
   gap: 8px;
   font-size: 14px;
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
   cursor: pointer;
 }
 .ch-uploader:hover {
@@ -178,15 +178,15 @@ watch(() => route.params.id, () => {
 /* 视频网格 - YouTube 风格 */
 .video-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(var(--yt-grid-min), 1fr));
+  gap: var(--yt-grid-gap);
 }
 
 /* 空状态 */
 .empty-state {
   text-align: center;
   padding: 60px 0;
-  color: #606060;
+  color: var(--yt-text-secondary);
 }
 .empty-icon {
   font-size: 48px;

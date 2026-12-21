@@ -15,12 +15,86 @@
   /* 文字颜色 */
   --yt-text-primary: #0f0f0f;
   --yt-text-secondary: #606060;
+  --yt-text-muted: #909090;
   --yt-text-on-dark: #ffffff;
   --yt-text-on-dark-secondary: #aaaaaa;
+
+  /* 内嵌块底色（评论区输入框、代码块等） */
+  --yt-bg-inset: #f5f5f5;
+  /* 列表项 hover 底色 */
+  --yt-hover-bg: #f2f2f2;
+
+  /* 链接蓝 / 焦点环 */
+  --yt-link: #065fd4;
+  --yt-focus-ring: #3ea6ff;
 
   /* 边框 */
   --yt-border: #e5e5e5;
   --yt-border-dark: #303030;
+
+  /* 深色区域专用（播放器、后台等永远深色，不参与主题切换） */
+  --yt-dark-bg: #0f0f0f;
+  --yt-dark-elevated: #212121;
+  --yt-dark-border: #303030;
+  --yt-dark-text: #ffffff;
+  --yt-dark-text-secondary: #aaaaaa;
+  --yt-player-bg: #000000;
+  /* 页头（深色区域）控件专用的长尾值：取值等于原字面量，只在 :root 定义、
+     不写进深色块——这些是深色区域变量，不参与主题切换，保证浅色零变化。 */
+  --yt-dark-input-bg: #121212;
+  --yt-dark-btn-bg: #303030;
+  --yt-dark-btn-hover: #3a3a3a;
+  --yt-dark-placeholder: #888888;
+  --yt-dark-avatar-bg: #c0c4cc;
+  --yt-dark-pill-bg: #ffffff;
+  --yt-dark-pill-text: #0f0f0f;
+  --yt-dark-pill-hover: #e5e5e5;
+  /* VideoCard 占位渐变终点：原字面量 #d0d0d0 的等值变量，不参与主题切换 */
+  --yt-dark-placeholder-end: #d0d0d0;
+  /* AdminLogin 页面渐变终点：原字面量 #1a1a1a 的等值变量，不参与主题切换 */
+  --yt-dark-login-gradient-end: #1a1a1a;
+
+  /* 状态色（浅色值取自现有字面量，替换成变量后不变像素） */
+  /* 例外：--yt-status-success-border 目前没有任何 .vue 用到，没有可对齐的字面量，
+     所以不手拍 hex，直接引用 Element 的 success 边框 token（浅色 #d1edc4 / 深色 #2d481f），
+     深浅两套都跟随 Element 调色板。 */
+  --yt-status-warn-bg: #fff7e6;
+  --yt-status-warn-fg: #b26a00;
+  --yt-status-warn-fg-alt: #8a5300;
+  --yt-status-warn-border: #ffe0a3;
+  --yt-status-info-bg: #f0f5ff;
+  --yt-status-info-fg: #1c4dbd;
+  --yt-status-info-border: #c6d9ff;
+  --yt-status-danger-bg: #fdecec;
+  --yt-status-danger-fg: #a8071a;
+  --yt-status-danger-border: #ffccc7;
+  --yt-status-danger-bg-alt: #fff1f0;
+  --yt-status-success-bg: #f0f9eb;
+  --yt-status-success-fg: #4caf50;
+  --yt-status-success-border: var(--el-color-success-light-7);
+  --yt-status-success-fg-alt: #67c23a;
+
+  /* 第29章：前台视图语义色（浅色值取自原字面量，替换后不变像素） */
+  --yt-surface-subtle: #fafafa;
+  --yt-ai-hint-bg: #f7f9ff;
+  --yt-ai-hint-border: #c6d4f5;
+  --yt-ai-hint-label: #7c8db5;
+  --yt-ai-hint-text: #303133;
+  --yt-status-error-fg: #f56c6c;
+  --yt-status-danger-fg-bright: #ff4444;
+  --yt-danger-border-soft: #f5c2c2;
+  --yt-danger-text-strong: #c0392b;
+  --yt-border-dashed: #d9d9d9;
+  --yt-bg-placeholder: #f0f0f0;
+  --yt-chip-bg: #f4f4f4;
+  --yt-chip-bg-hover: #e8e8e8;
+  --yt-osb-hidden-border: #e0e0e0;
+  --yt-osb-hidden-text: #595959;
+  --yt-link-soft: #6090ff;
+  --yt-text-subtle: #909399;
+  /* AdminDashboard recent-card 边框：原字面量 #e8e8e8 的等值变量（浅色页面，
+     深色块配套值 #303030） */
+  --yt-admin-card-border: #e8e8e8;
 
   /* Element Plus 主题色覆盖 - YouTube Red */
   --el-color-primary: #FF0000;
@@ -41,6 +115,10 @@
   --yt-radius-sm: 8px;
   --yt-radius-md: 12px;
   --yt-radius-pill: 18px;
+
+  /* 网格密度（紧凑模式见文件末尾的密度块） */
+  --yt-grid-min: 280px;
+  --yt-grid-gap: 16px;
 
   /* 字体 */
   --yt-font: 'Roboto', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -124,4 +202,156 @@ a {
     padding-left: 16px;
     padding-right: 16px;
   }
+}
+
+/* ===== 第29章：深色主题 ===== */
+/* 只覆盖参与主题切换的颜色变量；深色区域变量（--yt-dark-* / --yt-player-bg /
+   --yt-bg / --yt-bg-elevated / --yt-text-on-dark* / --yt-border-dark）与尺寸类变量不变。
+   主题色由下面的 accent 块负责（选择器在后面，同特异度时后写的赢）。 */
+html[data-theme="dark"] {
+  --yt-bg-page: #0f0f0f;
+  --yt-bg-surface: #212121;
+  --yt-bg-surface-hover: #3a3a3a;
+  --yt-bg-inset: #272727;
+  --yt-hover-bg: #3a3a3a;
+  --yt-border: #303030;
+  --yt-text-primary: #f1f1f1;
+  --yt-text-secondary: #aaaaaa;
+  --yt-text-muted: #909090;
+  --yt-link: #3ea6ff;
+  --yt-focus-ring: #3ea6ff;
+
+  /* 品牌色缺省仍是红色；具体取值以 accent 块为准 */
+  --yt-red: #FF0000;
+  --yt-red-hover: #CC0000;
+  --yt-red-light: rgba(255, 0, 0, 0.1);
+
+  /* 状态色：深底亮字 */
+  --yt-status-warn-bg: #292218;
+  --yt-status-warn-fg: #ebb563;
+  --yt-status-warn-fg-alt: #ebb563;
+  --yt-status-warn-border: #533f20;
+  --yt-status-info-bg: #18222b;
+  --yt-status-info-fg: #66b1ff;
+  --yt-status-info-border: #213d5b;
+  --yt-status-danger-bg: #2a1d1d;
+  --yt-status-danger-fg: #f78989;
+  --yt-status-danger-border: #582e2e;
+  --yt-status-danger-bg-alt: #302020;
+  --yt-status-success-bg: #1c2518;
+  --yt-status-success-fg: #85ce61;
+  /* 透传 Element 的 dark 值（#2d481f），不手拍 hex */
+  --yt-status-success-border: var(--el-color-success-light-7);
+  --yt-status-success-fg-alt: #9dd881;
+
+  /* 第29章：前台视图语义色（深底配套值） */
+  --yt-surface-subtle: #202020;
+  --yt-ai-hint-bg: #18222b;
+  --yt-ai-hint-border: #213d5b;
+  --yt-ai-hint-label: #9bb0dc;
+  --yt-ai-hint-text: #e5eaf3;
+  --yt-status-error-fg: #f56c6c;
+  --yt-status-danger-fg-bright: #ff6b6b;
+  --yt-danger-border-soft: #5c3333;
+  --yt-danger-text-strong: #f28b82;
+  --yt-border-dashed: #4a4a4a;
+  --yt-bg-placeholder: #303030;
+  --yt-chip-bg: #2f2f2f;
+  --yt-chip-bg-hover: #3a3a3a;
+  --yt-osb-hidden-border: #3a3a3a;
+  --yt-osb-hidden-text: #aaaaaa;
+  --yt-link-soft: #8ab4f8;
+  --yt-text-subtle: #909399;
+  --yt-admin-card-border: #303030;
+}
+
+/* ===== 第29章：主题色（5 套） ===== */
+/* 每个块都写两段选择器：`html[data-accent="x"]` 管浅色，`html.dark[data-accent="x"]`
+   特异度 0,2,1，压过 Element Plus 深色文件里的 `html.dark`（0,1,1）。 */
+html[data-accent="red"], html.dark[data-accent="red"] {
+  --yt-red: #FF0000;
+  --yt-red-hover: #CC0000;
+  --yt-red-light: rgba(255, 0, 0, 0.1);
+  --el-color-primary: #FF0000;
+  --el-color-primary-light-3: #FF5252;
+  --el-color-primary-light-5: #FF8080;
+  --el-color-primary-light-7: #FFAEAE;
+  --el-color-primary-light-8: #FFCCCC;
+  --el-color-primary-light-9: #FFE5E5;
+  --el-color-primary-dark-2: #CC0000;
+}
+
+html[data-accent="blue"], html.dark[data-accent="blue"] {
+  --yt-red: #065fd4;
+  --yt-red-hover: #054caa;
+  --yt-red-light: rgba(6, 95, 212, 0.1);
+  --el-color-primary: #065fd4;
+  --el-color-primary-light-3: #518fe1;
+  --el-color-primary-light-5: #83afea;
+  --el-color-primary-light-7: #b4cff2;
+  --el-color-primary-light-8: #cddff6;
+  --el-color-primary-light-9: #e6effb;
+  --el-color-primary-dark-2: #054caa;
+}
+
+html[data-accent="pink"], html.dark[data-accent="pink"] {
+  --yt-red: #fb7299;
+  --yt-red-hover: #c95b7a;
+  --yt-red-light: rgba(251, 114, 153, 0.1);
+  --el-color-primary: #fb7299;
+  --el-color-primary-light-3: #fc9cb8;
+  --el-color-primary-light-5: #fdb9cc;
+  --el-color-primary-light-7: #fed5e0;
+  --el-color-primary-light-8: #fee3eb;
+  --el-color-primary-light-9: #fff1f5;
+  --el-color-primary-dark-2: #c95b7a;
+}
+
+html[data-accent="green"], html.dark[data-accent="green"] {
+  --yt-red: #2ba640;
+  --yt-red-hover: #228533;
+  --yt-red-light: rgba(43, 166, 64, 0.1);
+  --el-color-primary: #2ba640;
+  --el-color-primary-light-3: #6bc179;
+  --el-color-primary-light-5: #95d3a0;
+  --el-color-primary-light-7: #bfe4c6;
+  --el-color-primary-light-8: #d5edd9;
+  --el-color-primary-light-9: #eaf6ec;
+  --el-color-primary-dark-2: #228533;
+}
+
+html[data-accent="purple"], html.dark[data-accent="purple"] {
+  --yt-red: #7c4dff;
+  --yt-red-hover: #633ecc;
+  --yt-red-light: rgba(124, 77, 255, 0.1);
+  --el-color-primary: #7c4dff;
+  --el-color-primary-light-3: #a382ff;
+  --el-color-primary-light-5: #bea6ff;
+  --el-color-primary-light-7: #d8caff;
+  --el-color-primary-light-8: #e5dbff;
+  --el-color-primary-light-9: #f2edff;
+  --el-color-primary-dark-2: #633ecc;
+}
+
+/* ===== 第29章：网格密度 ===== */
+html[data-density="compact"] {
+  --yt-grid-min: 240px;
+  --yt-grid-gap: 12px;
+}
+
+/* ===== 第29章：减少动效（弹幕豁免） =====
+   属性由 useAppearance 的 apply() 写到 <html> 上（data-motion="reduce"，
+   关闭时 removeAttribute），所以本块只在偏好开启时生效，默认浅色零变化。
+   用 :not() 把 .danmaku-layer 及其后代排除在匹配集合之外，而不是"之后再写
+   一条更高特异度的覆盖"：弹幕每条的时长是 DanmakuLayer itemStyle() 写进
+   style 的内联 animationDuration，内联值无法从样式表恢复（revert /
+   revert-layer 回到的是 UA/用户层，不是内联）——只有让规则根本不匹配弹幕
+   元素，内联时长才继续生效，减少动效开启时弹幕照常滚动。 */
+html[data-motion="reduce"] *:not(.danmaku-layer):not(.danmaku-layer *),
+html[data-motion="reduce"] *:not(.danmaku-layer):not(.danmaku-layer *)::before,
+html[data-motion="reduce"] *:not(.danmaku-layer):not(.danmaku-layer *)::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
 }

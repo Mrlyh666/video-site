@@ -77,12 +77,12 @@ async function handleLogin() {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, #0f0f0f 0%, #1a1a1a 100%);
+  background: linear-gradient(135deg, var(--yt-dark-bg) 0%, var(--yt-dark-login-gradient-end) 100%);
 }
 
 .admin-login-card {
   width: 400px;
-  background: #fff;
+  background: var(--yt-bg-surface);
   border-radius: 12px;
   padding: 40px;
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
@@ -92,7 +92,7 @@ async function handleLogin() {
   text-align: center;
   font-size: 24px;
   font-weight: 500;
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
   margin-bottom: 32px;
 }
 
@@ -106,12 +106,12 @@ async function handleLogin() {
 }
 
 .back-link {
-  color: #606060;
+  color: var(--yt-text-secondary);
   font-size: 14px;
   text-decoration: none;
 }
 
 .back-link:hover {
-  color: #FF0000;
+  color: var(--yt-red);
 }
 </style>

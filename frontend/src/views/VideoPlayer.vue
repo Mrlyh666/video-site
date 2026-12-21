@@ -1301,7 +1301,7 @@ watch(() => route.params.id, () => {
 }
 .player-section {
   position: relative;
-  background: #000;
+  background: var(--yt-player-bg);
   border-radius: 12px;
   overflow: hidden;
   margin-bottom: 16px;
@@ -1310,7 +1310,7 @@ watch(() => route.params.id, () => {
   width: 100%;
   aspect-ratio: 16/9;
   display: block;
-  background: #000;
+  background: var(--yt-player-bg);
   -webkit-touch-callout: none; /* 长按倍速时不要弹出 iOS 的存图/复制菜单 */
   -webkit-user-select: none;
   user-select: none;
@@ -1328,7 +1328,7 @@ watch(() => route.params.id, () => {
   padding: 24px;
   box-sizing: border-box;
   border-radius: 12px;
-  background: var(--yt-hover-bg, #f2f2f2);
+  background: var(--yt-hover-bg);
   text-align: center;
 }
 
@@ -1345,27 +1345,27 @@ watch(() => route.params.id, () => {
 }
 
 .osb-pending {
-  background: #fff7e6;
-  border: 1px solid #ffe0a3;
-  color: #8a5300;
+  background: var(--yt-status-warn-bg);
+  border: 1px solid var(--yt-status-warn-border);
+  color: var(--yt-status-warn-fg-alt);
 }
 
 .osb-rejected {
-  background: #fff1f0;
-  border: 1px solid #ffccc7;
-  color: #a8071a;
+  background: var(--yt-status-danger-bg-alt);
+  border: 1px solid var(--yt-status-danger-border);
+  color: var(--yt-status-danger-fg);
 }
 
 .osb-hidden {
-  background: #f5f5f5;
-  border: 1px solid #e0e0e0;
-  color: #595959;
+  background: var(--yt-bg-inset);
+  border: 1px solid var(--yt-osb-hidden-border);
+  color: var(--yt-osb-hidden-text);
 }
 
 .osb-private {
-  background: #f0f5ff;
-  border: 1px solid #c6d9ff;
-  color: #1c4dbd;
+  background: var(--yt-status-info-bg);
+  border: 1px solid var(--yt-status-info-border);
+  color: var(--yt-status-info-fg);
 }
 
 .osb-icon {
@@ -1395,7 +1395,7 @@ watch(() => route.params.id, () => {
 .pu-title {
   font-size: 18px;
   font-weight: 600;
-  color: var(--yt-text-primary, #0f0f0f);
+  color: var(--yt-text-primary);
 }
 
 .pu-desc {
@@ -1403,7 +1403,7 @@ watch(() => route.params.id, () => {
   max-width: 460px;
   font-size: 13px;
   line-height: 1.6;
-  color: var(--yt-text-secondary, #606060);
+  color: var(--yt-text-secondary);
 }
 
 /* 视频源缺失/解码失败的兜底提示 */
@@ -1416,7 +1416,7 @@ watch(() => route.params.id, () => {
   justify-content: center;
   gap: 6px;
   background: rgba(0, 0, 0, 0.82);
-  color: #fff;
+  color: var(--yt-dark-text);
   text-align: center;
   padding: 24px;
   box-sizing: border-box;
@@ -1448,7 +1448,7 @@ watch(() => route.params.id, () => {
   left: 12px;
   padding: 4px 10px;
   background: rgba(0, 0, 0, 0.7);
-  color: #fff;
+  color: var(--yt-dark-text);
   font-size: 12px;
   font-weight: 600;
   border-radius: 999px;
@@ -1482,7 +1482,7 @@ watch(() => route.params.id, () => {
   opacity: 1;
 }
 .vc-btn {
-  color: #fff;
+  color: var(--yt-dark-text);
   background: none;
   border: none;
   cursor: pointer;
@@ -1494,7 +1494,7 @@ watch(() => route.params.id, () => {
   opacity: 0.8;
 }
 .vc-time {
-  color: #fff;
+  color: var(--yt-dark-text);
   font-size: 12px;
   white-space: nowrap;
 }
@@ -1514,7 +1514,7 @@ watch(() => route.params.id, () => {
 }
 .vc-progress-fill {
   height: 100%;
-  background: #FB7299;
+  background: var(--yt-red);
   border-radius: 2px;
   transition: width 0.1s linear;
 }
@@ -1567,10 +1567,10 @@ watch(() => route.params.id, () => {
 }
 .rate-item:hover {
   background: rgba(255, 255, 255, 0.15);
-  color: #fff;
+  color: var(--yt-dark-text);
 }
 .rate-item.active {
-  color: #00aeec;
+  color: var(--yt-link);
   font-weight: 600;
 }
 .vc-center {
@@ -1593,7 +1593,7 @@ watch(() => route.params.id, () => {
   border-radius: 18px;
 }
 .vc-danmaku-input :deep(.el-input__inner) {
-  color: #fff;
+  color: var(--yt-dark-text);
 }
 .vc-danmaku-input :deep(.el-input__wrapper:hover) {
   box-shadow: none;
@@ -1628,7 +1628,7 @@ watch(() => route.params.id, () => {
   bottom: 0;
   left: 0;
   right: 0;
-  background: #FB7299;
+  background: var(--yt-red);
   border-radius: 3px;
 }
 /* 全屏模式样式 */
@@ -1644,7 +1644,7 @@ watch(() => route.params.id, () => {
 .danmaku-bar {
   display: flex;
   gap: 8px;
-  background: #fff;
+  background: var(--yt-bg-surface);
   border-radius: 12px;
   padding: 12px 20px;
   margin-bottom: 16px;
@@ -1680,7 +1680,7 @@ watch(() => route.params.id, () => {
   margin-bottom: 12px;
 }
 .settings-title {
-  color: #fff;
+  color: var(--yt-dark-text);
   font-size: 13px;
   font-weight: 600;
 }
@@ -1697,7 +1697,7 @@ watch(() => route.params.id, () => {
   transition: color 0.2s, background 0.2s;
 }
 .settings-close:hover {
-  color: #fff;
+  color: var(--yt-dark-text);
   background: rgba(255, 255, 255, 0.15);
 }
 .danmaku-settings-panel {
@@ -1721,7 +1721,7 @@ watch(() => route.params.id, () => {
   margin-bottom: 0;
 }
 .settings-label {
-  color: #fff;
+  color: var(--yt-dark-text);
   font-size: 13px;
   min-width: 60px;
 }
@@ -1752,7 +1752,7 @@ watch(() => route.params.id, () => {
 }
 .fs-danmaku-toggle,
 .fs-danmaku-settings {
-  color: #fff;
+  color: var(--yt-dark-text);
   background: none;
   border: none;
   cursor: pointer;
@@ -1774,7 +1774,7 @@ watch(() => route.params.id, () => {
   box-shadow: none;
 }
 .danmaku-fs-input :deep(.el-input__inner) {
-  color: #fff;
+  color: var(--yt-dark-text);
 }
 .danmaku-fs-input :deep(.el-input__wrapper:hover) {
   box-shadow: none;
@@ -1785,14 +1785,14 @@ watch(() => route.params.id, () => {
 
 /* 视频信息 */
 .video-info {
-  background: #fff;
+  background: var(--yt-bg-surface);
   border-radius: 12px;
   padding: 20px 24px;
 }
 .video-title {
   font-size: 20px;
   font-weight: 500;
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
   margin: 0 0 8px 0;
   line-height: 28px;
 }
@@ -1805,13 +1805,13 @@ watch(() => route.params.id, () => {
   font-size: 12px;
   font-weight: 600;
   line-height: 1.8;
-  color: #1c4dbd;
-  background: #f0f5ff;
-  border: 1px solid #c6d9ff;
+  color: var(--yt-status-info-fg);
+  background: var(--yt-status-info-bg);
+  border: 1px solid var(--yt-status-info-border);
 }
 .video-stats {
   font-size: 14px;
-  color: #606060;
+  color: var(--yt-text-secondary);
   margin-bottom: 16px;
   display: flex;
   gap: 16px;
@@ -1827,18 +1827,18 @@ watch(() => route.params.id, () => {
   align-items: center;
   gap: 6px;
   font-size: 14px;
-  color: #606060;
+  color: var(--yt-text-secondary);
   margin-bottom: 16px;
   padding: 8px 12px;
-  background: #f4f4f4;
+  background: var(--yt-chip-bg);
   border-radius: 8px;
   cursor: pointer;
   transition: all 0.2s;
   width: fit-content;
 }
 .collection-entry:hover {
-  background: #e8e8e8;
-  color: #0f0f0f;
+  background: var(--yt-chip-bg-hover);
+  color: var(--yt-text-primary);
 }
 .ce-icon {
   font-size: 16px;
@@ -1846,10 +1846,10 @@ watch(() => route.params.id, () => {
 .ce-arrow {
   margin-left: 4px;
   font-size: 16px;
-  color: #999;
+  color: #999; /* theme-keep: decor */
 }
 .collection-entry:hover .ce-arrow {
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
 }
 
 /* 互动按钮栏 - YouTube 风格 */
@@ -1858,8 +1858,8 @@ watch(() => route.params.id, () => {
   justify-content: space-between;
   align-items: center;
   padding: 12px 0;
-  border-top: 1px solid #e5e5e5;
-  border-bottom: 1px solid #e5e5e5;
+  border-top: 1px solid var(--yt-border);
+  border-bottom: 1px solid var(--yt-border);
   margin-bottom: 16px;
 }
 .action-left {
@@ -1871,23 +1871,23 @@ watch(() => route.params.id, () => {
   align-items: center;
   gap: 4px;
   padding: 6px 16px;
-  border: 1px solid #e5e5e5;
+  border: 1px solid var(--yt-border);
   border-radius: 18px;
-  background: #fff;
+  background: var(--yt-bg-surface);
   cursor: pointer;
   font-size: 13px;
-  color: #606060;
+  color: var(--yt-text-secondary);
   transition: all 0.2s;
 }
 .action-btn:hover {
-  border-color: #0f0f0f;
-  color: #0f0f0f;
-  background: #f9f9f9;
+  border-color: var(--yt-text-primary);
+  color: var(--yt-text-primary);
+  background: var(--yt-bg-page);
 }
 .action-btn.active {
-  border-color: #0f0f0f;
-  color: #0f0f0f;
-  background: #f2f2f2;
+  border-color: var(--yt-text-primary);
+  color: var(--yt-text-primary);
+  background: var(--yt-bg-surface-hover);
 }
 .action-icon {
   font-size: 16px;
@@ -1899,13 +1899,13 @@ watch(() => route.params.id, () => {
   align-items: center;
   gap: 12px;
   padding: 12px 0;
-  border-top: 1px solid #e5e5e5;
-  border-bottom: 1px solid #e5e5e5;
+  border-top: 1px solid var(--yt-border);
+  border-bottom: 1px solid var(--yt-border);
   margin-bottom: 16px;
 }
 .uploader-avatar {
-  background: #FF0000;
-  color: #fff;
+  background: var(--yt-red);
+  color: var(--yt-text-on-dark);
   font-size: 20px;
   font-weight: bold;
   flex-shrink: 0;
@@ -1924,10 +1924,10 @@ watch(() => route.params.id, () => {
 .uploader-name {
   font-size: 16px;
   font-weight: 500;
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
 }
 .uploader-name:hover {
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
 }
 .uploader-actions {
   display: flex;
@@ -1946,8 +1946,8 @@ watch(() => route.params.id, () => {
   top: calc(100% + 6px);
   left: 0;
   min-width: 160px;
-  background: #fff;
-  border: 1px solid #e5e5e5;
+  background: var(--yt-bg-surface);
+  border: 1px solid var(--yt-border);
   border-radius: 12px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
   padding: 6px 0;
@@ -1955,7 +1955,7 @@ watch(() => route.params.id, () => {
 }
 .collect-dropdown-title {
   font-size: 12px;
-  color: #606060;
+  color: var(--yt-text-secondary);
   padding: 4px 12px;
 }
 .collect-group-item {
@@ -1964,26 +1964,26 @@ watch(() => route.params.id, () => {
   align-items: center;
   padding: 8px 12px;
   font-size: 13px;
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
   cursor: pointer;
   transition: background 0.2s;
 }
 .collect-group-item:hover {
-  background: #f2f2f2;
+  background: var(--yt-bg-surface-hover);
 }
 .collected-mark {
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
 }
 .add-group {
-  color: #0f0f0f;
-  border-top: 1px solid #e5e5e5;
+  color: var(--yt-text-primary);
+  border-top: 1px solid var(--yt-border);
   margin-top: 4px;
 }
 
 /* 上传者粉丝/关注数 */
 .uploader-counts {
   font-size: 12px;
-  color: #606060;
+  color: var(--yt-text-secondary);
   margin-top: 2px;
 }
 
@@ -1994,7 +1994,7 @@ watch(() => route.params.id, () => {
 .desc-label {
   font-size: 14px;
   font-weight: 500;
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
   margin-bottom: 8px;
 }
 .desc-content {
@@ -2002,7 +2002,7 @@ watch(() => route.params.id, () => {
 }
 .desc-text {
   font-size: 14px;
-  color: #606060;
+  color: var(--yt-text-secondary);
   line-height: 22px;
   margin: 0;
   white-space: pre-wrap;
@@ -2018,7 +2018,7 @@ watch(() => route.params.id, () => {
   display: none;
   background: none;
   border: none;
-  color: #606060;
+  color: var(--yt-text-secondary);
   font-size: 13px;
   cursor: pointer;
   padding: 4px 0;
@@ -2029,18 +2029,18 @@ watch(() => route.params.id, () => {
 
 /* 评论区 */
 .comment-section {
-  border-top: 1px solid #e5e5e5;
+  border-top: 1px solid var(--yt-border);
   padding-top: 16px;
 }
 .comment-title {
   font-size: 16px;
   font-weight: 500;
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
   margin: 0 0 16px 0;
 }
 .comment-count {
   font-size: 14px;
-  color: #606060;
+  color: var(--yt-text-secondary);
   font-weight: 400;
 }
 
@@ -2053,8 +2053,8 @@ watch(() => route.params.id, () => {
 }
 .comment-avatar {
   flex-shrink: 0;
-  background: #FF0000;
-  color: #fff;
+  background: var(--yt-red);
+  color: var(--yt-text-on-dark);
   font-size: 14px;
 }
 .comment-input {
@@ -2066,12 +2066,12 @@ watch(() => route.params.id, () => {
 .login-hint {
   text-align: center;
   padding: 20px;
-  color: #606060;
+  color: var(--yt-text-secondary);
   font-size: 14px;
   margin-bottom: 24px;
 }
 .login-hint a {
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
   font-weight: 500;
   text-decoration: none;
 }
@@ -2095,23 +2095,23 @@ watch(() => route.params.id, () => {
 .comment-user {
   font-size: 13px;
   font-weight: 500;
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
   margin-bottom: 4px;
 }
 .comment-text {
   font-size: 14px;
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
   line-height: 22px;
   margin-bottom: 4px;
 }
 .comment-time {
   font-size: 12px;
-  color: #606060;
+  color: var(--yt-text-secondary);
 }
 .comment-empty {
   text-align: center;
   padding: 40px 0;
-  color: #606060;
+  color: var(--yt-text-secondary);
   font-size: 14px;
 }
 
@@ -2123,11 +2123,11 @@ watch(() => route.params.id, () => {
 .sidebar-title {
   font-size: 16px;
   font-weight: 500;
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
   margin: 0 0 12px 0;
 }
 .related-list {
-  background: #fff;
+  background: var(--yt-bg-surface);
   border-radius: 12px;
   padding: 8px;
 }
@@ -2140,13 +2140,13 @@ watch(() => route.params.id, () => {
   transition: background 0.2s;
 }
 .related-item:hover {
-  background: #f2f2f2;
+  background: var(--yt-bg-surface-hover);
 }
 .related-thumb {
   width: 168px;
   height: 94px;
   border-radius: 8px;
-  background: #e5e5e5;
+  background: var(--yt-border);
   flex-shrink: 0;
   display: flex;
   align-items: center;
@@ -2154,7 +2154,7 @@ watch(() => route.params.id, () => {
   overflow: hidden;
 }
 .thumb-placeholder {
-  color: #909090;
+  color: var(--yt-text-muted);
   font-size: 24px;
 }
 .thumb-img {
@@ -2171,7 +2171,7 @@ watch(() => route.params.id, () => {
 }
 .related-title {
   font-size: 14px;
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
   line-height: 20px;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -2180,29 +2180,29 @@ watch(() => route.params.id, () => {
 }
 .related-uploader {
   font-size: 12px;
-  color: #606060;
+  color: var(--yt-text-secondary);
   display: flex;
   align-items: center;
   gap: 4px;
   cursor: pointer;
 }
 .related-uploader:hover {
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
 }
 .related-avatar {
   flex-shrink: 0;
-  background: #FF0000;
-  color: #fff;
+  background: var(--yt-red);
+  color: var(--yt-text-on-dark);
   font-size: 9px;
 }
 .related-views {
   font-size: 12px;
-  color: #606060;
+  color: var(--yt-text-secondary);
 }
 .related-empty {
   text-align: center;
   padding: 40px 0;
-  color: #606060;
+  color: var(--yt-text-secondary);
   font-size: 14px;
 }
 

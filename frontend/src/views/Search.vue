@@ -327,7 +327,7 @@ onUnmounted(() => {
 }
 .result-count {
   font-size: 14px;
-  color: #606060;
+  color: var(--yt-text-secondary);
 }
 
 /* 排序 chips */
@@ -340,21 +340,21 @@ onUnmounted(() => {
   padding: 6px 14px;
   border: none;
   border-radius: 16px;
-  background: #f2f2f2;
-  color: #0f0f0f;
+  background: var(--yt-bg-surface-hover);
+  color: var(--yt-text-primary);
   font-size: 13px;
   cursor: pointer;
   transition: background 0.2s, color 0.2s;
 }
 .sort-chip:hover {
-  background: #e5e5e5;
+  background: var(--yt-border);
 }
 .sort-chip.active {
-  background: #0f0f0f;
-  color: #fff;
+  background: var(--yt-text-primary);
+  color: var(--yt-bg-surface);
 }
 .sort-chip:focus-visible {
-  outline: 2px solid #3ea6ff;
+  outline: 2px solid var(--yt-focus-ring);
   outline-offset: 2px;
 }
 
@@ -371,19 +371,19 @@ onUnmounted(() => {
 .history-title {
   font-size: 14px;
   font-weight: 500;
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
 }
 .history-clear {
   border: none;
   background: none;
-  color: #606060;
+  color: var(--yt-text-secondary);
   font-size: 13px;
   cursor: pointer;
   padding: 4px 6px;
   border-radius: 6px;
 }
 .history-clear:hover {
-  background: #f2f2f2;
+  background: var(--yt-bg-surface-hover);
 }
 .history-chips {
   display: flex;
@@ -396,15 +396,15 @@ onUnmounted(() => {
   text-overflow: ellipsis;
   white-space: nowrap;
   padding: 6px 14px;
-  border: 1px solid #e5e5e5;
+  border: 1px solid var(--yt-border);
   border-radius: 16px;
-  background: #fff;
-  color: #0f0f0f;
+  background: var(--yt-bg-surface);
+  color: var(--yt-text-primary);
   font-size: 13px;
   cursor: pointer;
 }
 .history-chip:hover {
-  background: #f2f2f2;
+  background: var(--yt-bg-surface-hover);
 }
 
 .result-section {
@@ -413,17 +413,17 @@ onUnmounted(() => {
 .section-title {
   font-size: 16px;
   font-weight: 500;
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
   padding: 8px 0;
-  border-bottom: 1px solid #e5e5e5;
+  border-bottom: 1px solid var(--yt-border);
   margin-bottom: 16px;
 }
 
 /* 视频网格 - YouTube 风格 */
 .video-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(var(--yt-grid-min), 1fr));
+  gap: var(--yt-grid-gap);
   min-height: 200px;
 }
 
@@ -438,20 +438,20 @@ onUnmounted(() => {
   align-items: center;
   gap: 12px;
   padding: 12px 16px;
-  background: #fff;
+  background: var(--yt-bg-surface);
   border-radius: 12px;
-  border: 1px solid #e5e5e5;
+  border: 1px solid var(--yt-border);
   cursor: pointer;
   transition: all 0.2s;
 }
 .user-card:hover {
-  border-color: #0f0f0f;
-  background: #f9f9f9;
+  border-color: var(--yt-text-primary);
+  background: var(--yt-bg-page);
 }
 .user-avatar {
   flex-shrink: 0;
-  background: #FF0000;
-  color: #fff;
+  background: var(--yt-red);
+  color: var(--yt-text-on-dark);
 }
 .user-info {
   flex: 1;
@@ -460,11 +460,11 @@ onUnmounted(() => {
 .user-name {
   font-size: 14px;
   font-weight: 500;
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
 }
 .user-bio {
   font-size: 12px;
-  color: #606060;
+  color: var(--yt-text-secondary);
   margin-top: 4px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -479,18 +479,18 @@ onUnmounted(() => {
 }
 .load-more-btn {
   padding: 10px 24px;
-  border: 1px solid #e5e5e5;
+  border: 1px solid var(--yt-border);
   border-radius: 20px;
-  background: #fff;
-  color: #0f0f0f;
+  background: var(--yt-bg-surface);
+  color: var(--yt-text-primary);
   font-size: 14px;
   cursor: pointer;
 }
 .load-more-btn:hover:not(:disabled) {
-  background: #f2f2f2;
+  background: var(--yt-bg-surface-hover);
 }
 .load-more-btn:disabled {
-  color: #909090;
+  color: var(--yt-text-muted);
   cursor: default;
 }
 
@@ -498,11 +498,11 @@ onUnmounted(() => {
   width: 100%;
   text-align: center;
   padding: 48px 0 0;
-  color: #606060;
+  color: var(--yt-text-secondary);
 }
 .empty-title {
   font-size: 16px;
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
   margin: 0 0 8px 0;
 }
 .empty-hint {
@@ -510,7 +510,7 @@ onUnmounted(() => {
   margin: 0 0 24px 0;
 }
 .empty-link {
-  color: #065fd4;
+  color: var(--yt-link);
   text-decoration: none;
 }
 .empty-link:hover {

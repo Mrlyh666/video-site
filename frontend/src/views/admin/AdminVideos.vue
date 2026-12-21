@@ -768,7 +768,7 @@ onMounted(() => {
   height: 90px;
   object-fit: cover;
   border-radius: 4px;
-  background: #f5f5f5;
+  background: var(--yt-bg-inset);
   flex-shrink: 0;
 }
 
@@ -861,7 +861,7 @@ onMounted(() => {
 /* 审核预览播放器：在弹窗里直接看片，便于判断画质/内容 */
 .detail-player {
   margin: 12px 0;
-  background: #000;
+  background: var(--yt-player-bg);
   border-radius: 6px;
   overflow: hidden;
 }
@@ -870,7 +870,7 @@ onMounted(() => {
   display: block;
   width: 100%;
   max-height: 60vh;
-  background: #000;
+  background: var(--yt-player-bg);
 }
 
 .detail-video-empty {

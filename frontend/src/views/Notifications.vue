@@ -155,14 +155,14 @@ onMounted(() => {
   align-items: center;
   justify-content: space-between;
   padding: 16px 0;
-  border-bottom: 1px solid #e5e5e5;
+  border-bottom: 1px solid var(--yt-border);
   margin-bottom: 16px;
 }
 .notif-header h2 {
   margin: 0;
   font-size: 20px;
   font-weight: 500;
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
 }
 .notif-actions {
   display: flex;
@@ -171,7 +171,7 @@ onMounted(() => {
 }
 .unread-text {
   font-size: 13px;
-  color: #606060;
+  color: var(--yt-text-secondary);
 }
 
 .notif-list {
@@ -182,25 +182,25 @@ onMounted(() => {
   align-items: flex-start;
   gap: 12px;
   padding: 16px;
-  background: #fff;
+  background: var(--yt-bg-surface);
   border-radius: 12px;
-  border: 1px solid #e5e5e5;
+  border: 1px solid var(--yt-border);
   margin-bottom: 12px;
   cursor: pointer;
   transition: all 0.2s;
   position: relative;
 }
 .notif-card:hover {
-  border-color: #0f0f0f;
-  background: #f9f9f9;
+  border-color: var(--yt-text-primary);
+  background: var(--yt-bg-page);
 }
 .notif-card.unread {
-  background: #fff;
+  background: var(--yt-bg-surface);
 }
 .notif-avatar {
   flex-shrink: 0;
-  background: #FF0000;
-  color: #fff;
+  background: var(--yt-red);
+  color: var(--yt-text-on-dark);
 }
 .notif-body {
   flex: 1;
@@ -215,15 +215,15 @@ onMounted(() => {
 .notif-actor {
   font-size: 14px;
   font-weight: 500;
-  color: #0f0f0f;
+  color: var(--yt-text-primary);
 }
 .notif-action {
   font-size: 14px;
-  color: #606060;
+  color: var(--yt-text-secondary);
 }
 .notif-content {
   font-size: 13px;
-  color: #606060;
+  color: var(--yt-text-secondary);
   margin-top: 4px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -231,14 +231,14 @@ onMounted(() => {
 }
 .notif-time {
   font-size: 12px;
-  color: #909090;
+  color: var(--yt-text-muted);
   margin-top: 4px;
 }
 .dot {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #FF0000;
+  background: var(--yt-red);
   flex-shrink: 0;
   margin-top: 6px;
 }
@@ -246,7 +246,7 @@ onMounted(() => {
 .empty {
   text-align: center;
   padding: 80px 0;
-  color: #606060;
+  color: var(--yt-text-secondary);
 }
 .pagination {
   display: flex;
