@@ -1,5 +1,5 @@
 <template>
-  <div class="messages-page" :class="{ 'chat-open': !!selectedUserId }">
+  <div class="messages-page" :class="{ 'chat-open': !!selectedUserId }" :style="pageStyle">
     <!-- 左侧对话列表（窄屏下单独占一屏） -->
     <div class="conversation-list">
       <div class="conversation-header">
@@ -141,6 +141,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import request from '../api/request'
 import { useUserStore } from '../stores/user'
 import { useWsStore } from '../stores/ws'
+import { useVisualViewport } from '../composables/useVisualViewport'
 
 const route = useRoute()
 const router = useRouter()
@@ -164,6 +165,18 @@ const otherUserOnline = ref(false)
 
 let offChatMessage = null
 let offPresenceChange = null
+
+// iOS 键盘跟随（第31章）：键盘弹出时布局视口不缩小，把聊天页高度绑定到
+// visualViewport 高度，输入条正好落在键盘上方；高度含 56px 顶栏的扣除与 CSS 保持一致
+const { viewportHeight, keyboardVisible, start: startViewport, stop: stopViewport } = useVisualViewport()
+const pageStyle = computed(() => {
+  if (!keyboardVisible.value || viewportHeight.value == null) return null
+  const h = Math.max(240, viewportHeight.value - 56)
+  return { height: `${h}px` }
+})
+watch(keyboardVisible, visible => {
+  if (visible) nextTick(() => scrollToBottom())
+})
 
 // 当前会话来自路由参数：/messages 是列表，/messages/:userId 是聊天窗。
 // 这样手机返回键天然回到列表，且单个对话可以分享链接。
@@ -457,6 +470,8 @@ function formatMsgTime(createdAt) {
 }
 
 onMounted(async () => {
+  // 键盘跟随监听（iOS 输入法不压缩布局视口，见 useVisualViewport）
+  startViewport()
   // 兼容旧链接 /messages?to=123：换成新地址后由 watch 负责加载
   const to = Number(route.query.to)
   if (Number.isInteger(to) && to > 0) {
@@ -500,6 +515,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  stopViewport()
   if (offChatMessage) offChatMessage()
   if (offPresenceChange) offPresenceChange()
 })
@@ -509,6 +525,8 @@ onUnmounted(() => {
 .messages-page {
   display: flex;
   height: calc(100vh - var(--yt-header-height, 56px));
+  /* dvh：iPhone 底部地址栏不盖住输入条（100vh 在 iOS 上是地址栏收起时的高度） */
+  height: calc(100dvh - var(--yt-header-height, 56px));
   background: var(--yt-bg-surface);
 }
 
@@ -805,6 +823,7 @@ onUnmounted(() => {
 }
 .message-input-area {
   padding: 12px 20px;
+  padding-bottom: calc(12px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--yt-border);
   display: flex;
   gap: 12px;

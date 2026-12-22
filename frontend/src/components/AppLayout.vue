@@ -114,6 +114,8 @@ onUnmounted(() => {
 <style scoped>
 .yt-layout {
   min-height: 100vh;
+  /* iPhone Safari 的 100vh 是地址栏收起时的高度，svh 取最小可见视口，内容不被底栏挡 */
+  min-height: 100svh;
   /* 背景由 AppBackground 全局层负责（body 已涂 --yt-bg-page），这里保持透明 */
   background: transparent;
 }
@@ -154,6 +156,8 @@ onUnmounted(() => {
     top: var(--yt-header-height, 56px);
     left: 0;
     height: calc(100vh - var(--yt-header-height, 56px));
+    /* dvh 随底部地址栏收展伸缩：抽屉底部（退出登录）始终在可见区 */
+    height: calc(100dvh - var(--yt-header-height, 56px));
     z-index: 99;
     transform: translateX(-100%);
     transition: transform 0.3s ease;

@@ -162,6 +162,7 @@ function handleLogout() {
   position: sticky;
   top: var(--yt-header-height, 56px);
   height: calc(100vh - var(--yt-header-height, 56px));
+  height: calc(100dvh - var(--yt-header-height, 56px));
   padding: 8px 0;
   overflow-y: auto;
 }
@@ -206,6 +207,7 @@ function handleLogout() {
   position: sticky;
   top: var(--yt-header-height, 56px);
   height: calc(100vh - var(--yt-header-height, 56px));
+  height: calc(100dvh - var(--yt-header-height, 56px));
   display: flex;
   flex-direction: column;
   padding: 12px 0;
@@ -253,6 +255,8 @@ function handleLogout() {
   flex-shrink: 0;
   margin-top: auto;
   padding: 12px;
+  /* iPhone 底部 home 横条避让（viewport-fit=cover 后 env 才非零） */
+  padding-bottom: calc(12px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--yt-border);
 }
 .user-info {

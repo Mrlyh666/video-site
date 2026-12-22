@@ -74,6 +74,7 @@ async function handleLogin() {
 <style scoped>
 .admin-login-page {
   min-height: 100vh;
+  min-height: 100svh;
   display: flex;
   align-items: center;
   justify-content: center;

@@ -1292,6 +1292,7 @@ watch(() => route.params.id, () => {
   gap: 24px;
   padding: 24px 24px 40px;
   min-height: 100vh;
+  min-height: 100svh;
 }
 
 /* 主区域 */
