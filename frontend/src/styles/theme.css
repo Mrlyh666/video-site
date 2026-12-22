@@ -122,6 +122,12 @@
 
   /* 字体 */
   --yt-font: 'Roboto', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+
+  /* 液态玻璃（ch32）：只用于浮在内容之上的深色浮层，两主题同值 */
+  --yt-glass-bg: rgba(15, 15, 15, 0.55);
+  --yt-glass-border: rgba(255, 255, 255, 0.12);
+  --yt-glass-blur: 16px;
+  --yt-glass-saturate: 1.5;
 }
 
 /* 重置和基础样式 */

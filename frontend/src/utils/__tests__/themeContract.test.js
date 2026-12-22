@@ -47,7 +47,9 @@ const DARK_REGION_VARS = [
   '--yt-bg-elevated',
   '--yt-text-on-dark',
   '--yt-text-on-dark-secondary',
-  '--yt-border-dark'
+  '--yt-border-dark',
+  '--yt-glass-bg',
+  '--yt-glass-border'
 ]
 /** 整组 `--yt-dark-*` 前缀都是深色区域变量（含页头控件长尾值），不要求在深色块里取值 */
 function isDarkRegionVar(name) {
@@ -65,7 +67,9 @@ const NON_COLOR_VARS = [
   '--yt-radius-pill',
   '--yt-font',
   '--yt-grid-min',
-  '--yt-grid-gap'
+  '--yt-grid-gap',
+  '--yt-glass-blur',
+  '--yt-glass-saturate'
 ]
 
 /** 浅色状态色必须等于现有字面量（换算成变量后不能变像素） */
@@ -200,6 +204,14 @@ const darkCoverage = new Set([
 describe('theme.css 变量契约', () => {
   it('存在 :root 块', () => {
     expect(rootBlock, 'theme.css 应包含 :root 块').not.toBeNull()
+  })
+
+  it('玻璃 token 在 :root 有定义且取值固定（ch32）', () => {
+    const map = declaredMap(rootBlock)
+    expect(map.get('--yt-glass-bg')).toBe('rgba(15,15,15,0.55)')
+    expect(map.get('--yt-glass-border')).toBe('rgba(255,255,255,0.12)')
+    expect(map.get('--yt-glass-blur')).toBe('16px')
+    expect(map.get('--yt-glass-saturate')).toBe('1.5')
   })
 
   it('.vue 用到的每个 --yt-* 都在 :root 里定义', () => {
