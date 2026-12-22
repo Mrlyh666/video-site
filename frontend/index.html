@@ -3,7 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <link rel="icon" href="/favicon.ico" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <!-- viewport-fit=cover：让 env(safe-area-inset-bottom) 生效（iPhone 底部横条避让）；
+       interactive-widget=resizes-content：Android Chrome 键盘弹出时压缩布局视口，iOS 不认（由 useVisualViewport 兜住） -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
   <script>
   /* 第29章：首屏防闪烁预置。同步内联执行（无 type / 无 defer），必须在样式与模块脚本之前跑完。
      逻辑与 src/utils/appearanceAttrs.js 的 computeHtmlAttrs 一一对应：

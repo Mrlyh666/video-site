@@ -70,6 +70,7 @@ function handleLogout() {
 .admin-layout {
   display: flex;
   min-height: 100vh;
+  min-height: 100svh;
   background: var(--yt-bg-page);
 }
 
@@ -84,6 +85,7 @@ function handleLogout() {
   position: sticky;
   top: 0;
   height: 100vh;
+  height: 100dvh;
   overflow-y: auto;
 }
 
