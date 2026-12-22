@@ -1468,19 +1468,39 @@ watch(() => route.params.id, () => {
   padding: 8px 16px;
   background: linear-gradient(transparent, rgba(0, 0, 0, 0.7));
   opacity: 0;
-  transition: opacity 0.3s;
+  /* visibility 一起过渡：隐藏时先淡出再停止合成（玻璃层不白白耗 GPU），显示时立即可见 */
+  visibility: hidden;
+  transition: opacity 0.3s, visibility 0.3s;
   z-index: 10;
 }
 /* 有鼠标的设备：悬停显示；触屏设备没有真正的 hover，只认 .controls-visible */
 @media (hover: hover) and (pointer: fine) {
   .player-section:hover .video-controls {
     opacity: 1;
+    visibility: visible;
   }
 }
 .player-section:fullscreen .video-controls,
 .player-section:fullscreen .video-controls,
 .player-section.controls-visible .video-controls {
   opacity: 1;
+  visibility: visible;
+}
+/* 液态玻璃（ch32）：毛玻璃只作用于背景层（::before），按钮和进度条不受影响；
+   mask 让模糊度随渐变淡出，避免玻璃区域顶端出现硬边。 */
+@supports (backdrop-filter: blur(1px)) {
+  .video-controls::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    -webkit-backdrop-filter: blur(var(--yt-glass-blur)) saturate(var(--yt-glass-saturate));
+    backdrop-filter: blur(var(--yt-glass-blur)) saturate(var(--yt-glass-saturate));
+    -webkit-mask-image: linear-gradient(transparent, black);
+    mask-image: linear-gradient(transparent, black);
+    box-shadow: inset 0 0 0 1px var(--yt-glass-border);
+  }
 }
 .vc-btn {
   color: var(--yt-dark-text);
@@ -1712,6 +1732,15 @@ watch(() => route.params.id, () => {
   min-width: 280px;
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
 }
+/* 玻璃化（ch32）：不支持的浏览器保持上面的实色 */
+@supports (backdrop-filter: blur(1px)) {
+  .danmaku-settings-panel {
+    background: var(--yt-glass-bg);
+    -webkit-backdrop-filter: blur(var(--yt-glass-blur)) saturate(var(--yt-glass-saturate));
+    backdrop-filter: blur(var(--yt-glass-blur)) saturate(var(--yt-glass-saturate));
+    box-shadow: inset 0 0 0 1px var(--yt-glass-border), 0 4px 20px rgba(0, 0, 0, 0.3);
+  }
+}
 .settings-row {
   display: flex;
   align-items: center;
@@ -1750,6 +1779,14 @@ watch(() => route.params.id, () => {
   background: rgba(0, 0, 0, 0.7);
   border-radius: 24px;
   padding: 8px 16px;
+}
+@supports (backdrop-filter: blur(1px)) {
+  .danmaku-fullscreen-bar {
+    background: var(--yt-glass-bg);
+    -webkit-backdrop-filter: blur(var(--yt-glass-blur)) saturate(var(--yt-glass-saturate));
+    backdrop-filter: blur(var(--yt-glass-blur)) saturate(var(--yt-glass-saturate));
+    box-shadow: inset 0 0 0 1px var(--yt-glass-border);
+  }
 }
 .fs-danmaku-toggle,
 .fs-danmaku-settings {

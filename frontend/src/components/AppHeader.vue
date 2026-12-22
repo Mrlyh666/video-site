@@ -353,6 +353,16 @@ function handleLogout() {
   background: var(--yt-dark-pill-hover);
 }
 
+/* 液态玻璃：sticky 头部，内容从下方滚过（不支持 backdrop-filter 的浏览器保持实色） */
+@supports (backdrop-filter: blur(1px)) {
+  .yt-header {
+    background: var(--yt-glass-bg);
+    -webkit-backdrop-filter: blur(var(--yt-glass-blur)) saturate(var(--yt-glass-saturate));
+    backdrop-filter: blur(var(--yt-glass-blur)) saturate(var(--yt-glass-saturate));
+    box-shadow: inset 0 -1px 0 var(--yt-glass-border);
+  }
+}
+
 /* 响应式 */
 @media (max-width: 640px) {
   .yt-header {
