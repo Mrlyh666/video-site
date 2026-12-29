@@ -8,7 +8,11 @@ import com.videosite.dto.UploadVerifyResponse;
 import com.videosite.dto.VideoUploadResponse;
 import com.videosite.entity.VideoUpload;
 import com.videosite.mapper.VideoUploadMapper;
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -43,6 +47,16 @@ class ChunkedUploadServiceTest {
     Path chunkDirRoot;
 
     private ChunkedUploadService service;
+
+    /**
+     * LambdaUpdateWrapper 需要实体元数据才能把 {@code VideoUpload::getVideoId} 解析成列名，
+     * 单测没有 Spring/MyBatis 启动流程，这里手动注册（与其他 ServiceTest 同一做法）。
+     */
+    @BeforeAll
+    static void initTableInfo() {
+        MapperBuilderAssistant assistant = new MapperBuilderAssistant(new MybatisConfiguration(), "");
+        TableInfoHelper.initTableInfo(assistant, VideoUpload.class);
+    }
 
     @BeforeEach
     void setUp() {
@@ -400,6 +414,84 @@ class ChunkedUploadServiceTest {
 
         assertEquals(888L, resp.getVideoId());
         verify(videoService, never()).finalizeVideo(any(), any(), any(), any(), anyLong(), any(), isNull(), any());
+    }
+
+    @Test
+    @DisplayName("merge 自愈：合并后 MD5 不匹配 → 清空分片目录，重试可全量重传")
+    void test_merge_md5MismatchAfterMerge_clearsChunks() throws Exception {
+        VideoUpload upload = buildUpload("uid", 100L, "claimed-md5", "UPLOADING", 2, null);
+        when(videoUploadMapper.selectOne(any())).thenReturn(upload);
+
+        Path chunkDir = chunkDirRoot.resolve("uid");
+        Files.createDirectories(chunkDir);
+        Files.write(chunkDir.resolve("0"), "part0".getBytes());
+        Files.write(chunkDir.resolve("1"), "part1".getBytes());
+        // 合并后的真实 MD5 与任务声称的不一致（模拟某个分片在传输/落盘时损坏）
+
+        UploadMergeRequest req = new UploadMergeRequest();
+        req.setUploadId("uid");
+        req.setFileMd5("claimed-md5");
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> service.merge(req, 100L));
+        assertTrue(ex.getMessage().contains("MD5不匹配"));
+        // 分片目录已清空 → 下次 init 的 scanChunks 返回空列表，重试变成全量重传
+        assertFalse(Files.exists(chunkDir));
+        verify(videoService, never()).finalizeVideo(any(), any(), any(), any(), anyLong(), any(), isNull(), any());
+    }
+
+    @Test
+    @DisplayName("merge 崩溃恢复：videoId 已落地但状态未更新 → 直接返回已有视频，不重复入库")
+    void test_merge_crashRecovery_videoIdSet_returnsExistingVideo() throws IOException {
+        VideoUpload upload = buildUpload("uid", 100L, "abc", "UPLOADING", 2, 888L);
+        when(videoUploadMapper.selectOne(any())).thenReturn(upload);
+
+        UploadMergeRequest req = new UploadMergeRequest();
+        req.setUploadId("uid");
+        req.setFileMd5("abc");
+
+        VideoUploadResponse resp = service.merge(req, 100L);
+
+        assertEquals(888L, resp.getVideoId());
+        // 不再走 finalizeVideo（视频上一次已入库）
+        verify(videoService, never()).finalizeVideo(any(), any(), any(), any(), anyLong(), any(), isNull(), any());
+        // 状态补写成 MERGED
+        assertEquals("MERGED", upload.getStatus());
+        verify(videoUploadMapper).updateById(upload);
+    }
+
+    @Test
+    @DisplayName("merge 两步落库：先持久化 videoId，再写 MERGED 状态")
+    void test_merge_persistsVideoIdBeforeStatusUpdate() throws Exception {
+        VideoUpload upload = buildUpload("uid", 100L, "abc", "UPLOADING", 1, null);
+        when(videoUploadMapper.selectOne(any())).thenReturn(upload);
+
+        Path chunkDir = chunkDirRoot.resolve("uid");
+        Files.createDirectories(chunkDir);
+        byte[] content = "part0".getBytes();
+        Files.write(chunkDir.resolve("0"), content);
+
+        java.security.MessageDigest md = java.security.MessageDigest.getInstance("MD5");
+        StringBuilder sb = new StringBuilder();
+        for (byte b : md.digest(content)) sb.append(String.format("%02x", b));
+        String correctMd5 = sb.toString();
+        upload.setFileMd5(correctMd5);
+
+        VideoUploadResponse finalizeResp = new VideoUploadResponse();
+        finalizeResp.setVideoId(779L);
+        when(videoService.finalizeVideo(any(Path.class), any(), any(), any(), anyLong(), any(), any(), any()))
+                .thenReturn(finalizeResp);
+
+        UploadMergeRequest req = new UploadMergeRequest();
+        req.setUploadId("uid");
+        req.setFileMd5(correctMd5);
+
+        service.merge(req, 100L);
+
+        // 顺序：update(null, wrapper) 只写 videoId → updateById 写 MERGED 状态
+        org.mockito.InOrder inOrder = org.mockito.Mockito.inOrder(videoUploadMapper);
+        inOrder.verify(videoUploadMapper).update(isNull(), any());
+        inOrder.verify(videoUploadMapper).updateById(upload);
     }
 
     // ===== helper =====

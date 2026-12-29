@@ -1,6 +1,7 @@
 package com.videosite.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.videosite.common.Visibility;
 import com.videosite.dto.UploadInitRequest;
 import com.videosite.dto.UploadInitResponse;
@@ -206,6 +207,15 @@ public class ChunkedUploadService {
             return buildResponse(upload.getVideoId());
         }
 
+        // 崩溃恢复（两步落库的中间态）：videoId 已落地但状态还停在 UPLOADING——
+        // 说明上一次 merge 的 finalizeVideo 已成功、视频已入库，只是后续状态更新没完成。
+        // 直接补写状态并返回已有视频，避免重试时 finalizeVideo 把同一个视频再插一遍。
+        if (upload.getVideoId() != null) {
+            upload.setStatus("MERGED");
+            videoUploadMapper.updateById(upload);
+            return buildResponse(upload.getVideoId());
+        }
+
         // 校验 MD5 一致
         if (!upload.getFileMd5().equals(request.getFileMd5())) {
             throw new IllegalArgumentException("文件MD5不匹配");
@@ -223,6 +233,9 @@ public class ChunkedUploadService {
         // 验证合并后文件的 MD5（防止分片传输过程中损坏）
         String mergedMd5 = calculateFileMd5(mergedTemp);
         if (!mergedMd5.equals(upload.getFileMd5())) {
+            // 分片损坏自愈：清空分片目录（含 merged.tmp），下次重试 init 会拿到空的
+            // 已传列表、全量重传。否则坏分片会被续传列表当成"已传"，重试永远卡死在这里。
+            deleteChunkDir(upload.getUploadId());
             throw new IllegalArgumentException("合并后文件MD5不匹配，可能分片损坏");
         }
 
@@ -243,7 +256,11 @@ public class ChunkedUploadService {
                 mergedTemp, upload.getFileName(), upload.getTitle(), upload.getDescription(),
                 userId, upload.getCollectionId(), tags, visibility);
 
-        // 更新任务状态为 MERGED 并记录 videoId
+        // 两步落库（防重复入库）：先只持久化 videoId（最小更新），再写 MERGED 状态。
+        // 若两步之间失败/崩溃，重试会命中方法开头的 videoId 幂等检查，不会再次 finalizeVideo。
+        videoUploadMapper.update(null, new LambdaUpdateWrapper<VideoUpload>()
+                .eq(VideoUpload::getUploadId, upload.getUploadId())
+                .set(VideoUpload::getVideoId, response.getVideoId()));
         upload.setStatus("MERGED");
         upload.setVideoId(response.getVideoId());
         videoUploadMapper.updateById(upload);
