@@ -7,10 +7,11 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
 import AppLayout from './components/AppLayout.vue'
 import AppBackground from './components/AppBackground.vue'
+import { startKeyboardFollow, stopKeyboardFollow } from './utils/keyboardFollow'
 
 const route = useRoute()
 
@@ -21,4 +22,12 @@ const isStandalone = computed(() =>
 
 // 管理员后台不渲染背景层；登录/注册保留背景
 const isAdmin = computed(() => route.path.startsWith('/admin'))
+
+// 全局键盘跟随：--vvh / --keyboard-inset / html.keyboard-open（iOS 键盘不压缩布局视口）
+onMounted(() => {
+  startKeyboardFollow()
+})
+onUnmounted(() => {
+  stopKeyboardFollow()
+})
 </script>

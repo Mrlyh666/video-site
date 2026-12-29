@@ -1,5 +1,5 @@
 <template>
-  <div class="messages-page" :class="{ 'chat-open': !!selectedUserId }" :style="pageStyle">
+  <div class="messages-page" :class="{ 'chat-open': !!selectedUserId }">
     <!-- 左侧对话列表（窄屏下单独占一屏） -->
     <div class="conversation-list">
       <div class="conversation-header">
@@ -168,12 +168,8 @@ let offPresenceChange = null
 
 // iOS 键盘跟随（第31章）：键盘弹出时布局视口不缩小，把聊天页高度绑定到
 // visualViewport 高度，输入条正好落在键盘上方；高度含 56px 顶栏的扣除与 CSS 保持一致
-const { viewportHeight, keyboardVisible, start: startViewport, stop: stopViewport } = useVisualViewport()
-const pageStyle = computed(() => {
-  if (!keyboardVisible.value || viewportHeight.value == null) return null
-  const h = Math.max(240, viewportHeight.value - 56)
-  return { height: `${h}px` }
-})
+const { keyboardVisible, start: startViewport, stop: stopViewport } = useVisualViewport()
+/* pageStyle 已由全局 keyboardFollow 的 html.keyboard-open + --vvh 接管（见样式） */
 watch(keyboardVisible, visible => {
   if (visible) nextTick(() => scrollToBottom())
 })
@@ -528,6 +524,11 @@ onUnmounted(() => {
   /* dvh：iPhone 底部地址栏不盖住输入条（100vh 在 iOS 上是地址栏收起时的高度） */
   height: calc(100dvh - var(--yt-header-height, 56px));
   background: var(--yt-bg-surface);
+}
+/* iOS 键盘弹出时布局视口不缩小（interactive-widget 只被 Android 认），
+   用全局 keyboardFollow 维护的 --vvh 把页面压到键盘上沿 */
+:global(html.keyboard-open) .messages-page {
+  height: calc(var(--vvh, 100dvh) - var(--yt-header-height, 56px));
 }
 
 /* 左侧对话列表 */
