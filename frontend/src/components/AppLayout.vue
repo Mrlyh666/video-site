@@ -156,8 +156,11 @@ onUnmounted(() => {
     top: var(--yt-header-height, 56px);
     left: 0;
     height: calc(100vh - var(--yt-header-height, 56px));
-    /* dvh 随底部地址栏收展伸缩：抽屉底部（退出登录）始终在可见区 */
-    height: calc(100dvh - var(--yt-header-height, 56px));
+    /* svh = 底部地址栏「展开」时的最小可见高度：抽屉底部（退出登录）永远在地址栏之上。
+       不用 dvh——iOS Safari 在「先滚动收起地址栏、再点汉堡」的时序下 dvh 仍按收起态取值，
+       抽屉底部会再次被底部搜索框盖住（真机复现过）。代价：地址栏收起时抽屉底部留 ~60px 空，
+       抽屉本身可滚动，无功能影响。 */
+    height: calc(100svh - var(--yt-header-height, 56px));
     z-index: 99;
     transform: translateX(-100%);
     transition: transform 0.3s ease;
