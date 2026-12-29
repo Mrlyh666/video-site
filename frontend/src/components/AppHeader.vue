@@ -9,10 +9,7 @@
       </button>
       <!-- YouTube Logo -->
       <div class="yt-logo" @click="$emit('navigate', '/')">
-        <svg class="logo-icon" width="28" height="20" viewBox="0 0 28 20" fill="none">
-          <rect width="28" height="20" rx="5" fill="currentColor"/>
-          <path d="M11 6L18 10L11 14V6z" style="fill: var(--yt-dark-text)"/>
-        </svg>
+        <img class="logo-icon" src="/logo.png" alt="视频站" />
         <span class="logo-text">视频站</span>
       </div>
     </div>
@@ -188,7 +185,10 @@ function handleLogout() {
 }
 .logo-icon {
   flex-shrink: 0;
-  color: var(--yt-red);
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+  display: block;
 }
 .logo-text {
   color: var(--yt-dark-text);

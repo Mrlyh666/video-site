@@ -3,10 +3,7 @@
     <div class="register-card">
       <!-- YouTube Logo -->
       <div class="logo">
-        <svg class="logo-icon" width="28" height="20" viewBox="0 0 28 20" fill="none">
-          <rect width="28" height="20" rx="5" fill="currentColor"/>
-          <path d="M11 6L18 10L11 14V6z" style="fill: var(--yt-text-on-dark)"/>
-        </svg>
+        <img class="logo-icon" src="/logo.png" alt="视频站" />
         <span class="logo-text">视频站</span>
       </div>
       <h2 class="title">注册</h2>
@@ -123,7 +120,10 @@ const handleRegister = async () => {
 }
 .logo-icon {
   flex-shrink: 0;
-  color: var(--yt-red);
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+  display: block;
 }
 .logo-text {
   font-size: 20px;
