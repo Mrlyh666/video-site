@@ -361,3 +361,13 @@ html[data-motion="reduce"] *:not(.danmaku-layer):not(.danmaku-layer *)::after {
   transition-duration: 0.001ms !important;
   scroll-behavior: auto !important;
 }
+
+/* ===== 第32章：iOS 键盘遮挡输入区 =====
+   utils/keyboardFollow.js 在 <html> 上维护 --vvh / --keyboard-inset /
+   keyboard-open（iOS 键盘是悬浮层，布局视口不缩小，interactive-widget 只被
+   Android 认）。根滚动器最多只能把内容滚到布局视口底部——那正是键盘背后；
+   键盘弹出时给 body 补与键盘等高的底部内边距，页面底部（上传标题、评论框）
+   的输入框才有空间被 scrollIntoView 滚到键盘上方。 */
+html.keyboard-open body {
+  padding-bottom: var(--keyboard-inset, 0px);
+}
