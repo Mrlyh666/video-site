@@ -1,7 +1,9 @@
 # 部署手册（192.168.1.101）
 
 > 线上形态：Docker Compose（`nginx` + `backend`），MySQL 在宿主机容器里，视频/缩略图/头像数据在 `/srv/wd/data`。
-> 当前线上版本：master `450db0d`（ch27 标签 + ch28 AI 设置页 + ch29 私密视频与外观中心）。最近一次备份：`/srv/wd/backups/video-site-20261221_190546.jar` 与 `html-20261221_190546.tar.gz`（ch29 部署）；上一版备份 `20261212_235102` 保留。
+> 当前线上版本：master `907ed97`（ch30 搜索页改造 + ch31 iOS 视口适配 + ch32 液态玻璃视觉/键盘适配 + ch33 上传失败自愈）。最近一次备份：`/srv/wd/backups/ch_20261230_162604`（ch33 部署，含 jar/.env/html 整套）；上一版备份 `video-site-20261221_190546`（ch29）保留。
+>
+> 注意（2026-12-30 发现）：库里 `app_config` 的 `ai.chat.base-url` 是 `https://discovery-api.intern-ai.org.cn/v1`（管理页改的，DB 优先于 .env），与 .env 里的阿里云地址不同。该端点在线（无 key 返回 401），语义检索实测正常（"集合"→精准命中集合进阶系列）。排查 AI 问题时先查库里的值，别只看 .env。
 
 ## 0. 目录与挂载
 
