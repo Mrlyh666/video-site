@@ -314,6 +314,21 @@
             <el-button class="reset-layout" @click="resetGroup('layout')">恢复默认</el-button>
           </div>
         </section>
+
+        <!-- ===== App（仅原生 App 显示） ===== -->
+        <section v-if="isNative" id="settings-group-app" class="settings-section">
+          <h3 class="section-title">App</h3>
+
+          <div class="field">
+            <span class="field-label">当前服务器</span>
+            <p class="field-hint server-current">{{ currentServer }}</p>
+            <p class="field-hint">App 启动时默认自动探测可用服务器，也可以手动指定地址</p>
+          </div>
+
+          <div class="section-footer">
+            <el-button class="open-server-settings" @click="openServerSettings">修改服务器地址</el-button>
+          </div>
+        </section>
       </div>
     </div>
   </div>
@@ -332,6 +347,7 @@
  */
 import { ref, computed } from 'vue'
 import { ElMessage } from 'element-plus'
+import { Capacitor } from '@capacitor/core'
 import { useAppearance } from '../composables/useAppearance'
 import {
   ACCENTS,
@@ -362,12 +378,21 @@ const {
   reset: volumeReset
 } = useVideoVolume()
 
-const GROUPS = [
+const isNative = Capacitor.isNativePlatform()
+const currentServer = typeof window !== 'undefined' ? window.location.origin : ''
+
+/** 原生 App 里打开 Capacitor 本地启动页的服务器设置（真机自签使用） */
+function openServerSettings() {
+  window.location.href = 'capacitor://localhost/index.html?settings=1'
+}
+
+const GROUPS = computed(() => [
   { key: 'appearance', label: '外观' },
   { key: 'background', label: '背景' },
   { key: 'playback', label: '播放' },
-  { key: 'layout', label: '布局' }
-]
+  { key: 'layout', label: '布局' },
+  ...(isNative ? [{ key: 'app', label: 'App' }] : [])
+])
 
 const THEME_LABELS = { light: '浅色', dark: '深色', system: '跟随系统' }
 const MOTION_LABELS = { system: '跟随系统', on: '开', off: '关' }

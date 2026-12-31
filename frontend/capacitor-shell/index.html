@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f0f0f" />
+  <title>VideoSite</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: #0f0f0f;
+      color: #f1f1f1;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", Arial, sans-serif;
+    }
+    body {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 100%;
+      padding: calc(20px + env(safe-area-inset-top)) 20px calc(20px + env(safe-area-inset-bottom));
+    }
+    .card {
+      width: 100%;
+      max-width: 420px;
+      background: #1a1a1a;
+      border: 1px solid #2c2c2c;
+      border-radius: 16px;
+      padding: 24px 20px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+    .brand-badge {
+      width: 34px; height: 34px; border-radius: 8px;
+      background: #ff0000;
+      display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0;
+    }
+    .brand-badge svg { width: 18px; height: 18px; fill: #fff; }
+    .brand-name { font-size: 20px; font-weight: 700; letter-spacing: .2px; }
+    .title { font-size: 16px; font-weight: 600; margin: 0 0 6px; }
+    .desc { font-size: 13px; color: #9a9a9a; margin: 0 0 18px; line-height: 1.5; }
+
+    .loading { text-align: center; padding: 12px 0 6px; }
+    .spinner {
+      width: 26px; height: 26px; margin: 0 auto 14px;
+      border: 3px solid #333; border-top-color: #ff0000; border-radius: 50%;
+      animation: spin 0.9s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .loading-text { font-size: 13px; color: #b3b3b3; word-break: break-all; }
+
+    .field { margin-bottom: 16px; }
+    .label { display: block; font-size: 13px; color: #b3b3b3; margin-bottom: 8px; }
+    .mode-row { display: flex; gap: 8px; }
+    .mode-btn {
+      flex: 1; padding: 10px 8px; border-radius: 10px;
+      border: 1px solid #333; background: #141414; color: #cfcfcf;
+      font-size: 14px; cursor: pointer;
+    }
+    .mode-btn.active { border-color: #ff0000; background: rgba(255,0,0,.12); color: #fff; font-weight: 600; }
+    input[type="url"], input[type="text"] {
+      width: 100%; padding: 12px 12px; border-radius: 10px;
+      border: 1px solid #333; background: #141414; color: #fff;
+      font-size: 15px; outline: none;
+    }
+    input[type="url"]:focus, input[type="text"]:focus { border-color: #ff0000; }
+    input:disabled { opacity: .45; }
+    .hint { font-size: 12px; color: #8a8a8a; line-height: 1.6; margin-top: 8px; }
+    .candidate {
+      font-size: 12px; color: #b3b3b3; padding: 6px 8px; border-radius: 6px;
+      background: #141414; border: 1px solid #262626; margin-top: 6px;
+      word-break: break-all; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .error {
+      display: none; margin-bottom: 14px; padding: 10px 12px; border-radius: 10px;
+      background: rgba(255, 59, 48, .12); border: 1px solid rgba(255, 59, 48, .35);
+      color: #ff9f98; font-size: 13px; line-height: 1.5; word-break: break-all;
+      white-space: pre-line;
+    }
+    .error.show { display: block; }
+    .actions { display: flex; gap: 10px; margin-top: 6px; }
+    .btn {
+      flex: 1; padding: 12px 10px; border-radius: 10px; font-size: 15px;
+      border: none; cursor: pointer;
+    }
+    .btn-primary { background: #ff0000; color: #fff; font-weight: 600; }
+    .btn-primary:active { background: #d90000; }
+    .btn-ghost { background: #242424; color: #d0d0d0; border: 1px solid #333; }
+    .btn-link {
+      display: block; width: 100%; margin-top: 12px; padding: 6px;
+      background: none; border: none; color: #8a8a8a; font-size: 12px; cursor: pointer;
+    }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="brand">
+      <div class="brand-badge">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>
+      </div>
+      <div class="brand-name">VideoSite</div>
+    </div>
+
+    <!-- 连接中 -->
+    <div id="view-loading" class="loading">
+      <div class="spinner"></div>
+      <div id="loading-text" class="loading-text">正在连接服务器…</div>
+    </div>
+
+    <!-- 服务器设置 -->
+    <div id="view-settings" class="hidden">
+      <h2 class="title">服务器地址</h2>
+      <p class="desc">App 启动时自动探测可用服务器，也可以手动指定地址。切换后页面会重新加载。</p>
+
+      <div id="error-box" class="error"></div>
+
+      <div class="field">
+        <span class="label">选择方式</span>
+        <div class="mode-row">
+          <button type="button" id="mode-auto" class="mode-btn">自动探测</button>
+          <button type="button" id="mode-manual" class="mode-btn">手动填写</button>
+        </div>
+      </div>
+
+      <div class="field" id="auto-panel">
+        <span class="label">候选地址（按顺序探测）</span>
+        <div id="candidates"></div>
+        <p class="hint">自动模式依次访问上面的地址，使用第一个能连上的服务器。出门时请确认 iPhone 已连接 Tailscale。</p>
+      </div>
+
+      <div class="field hidden" id="manual-panel">
+        <label class="label" for="server-url">服务器地址</label>
+        <input id="server-url" type="url" inputmode="url" autocapitalize="off" autocorrect="off"
+               spellcheck="false" placeholder="http://100.90.173.118:8080" />
+        <p class="hint">必须包含 http:// 或 https://，可写局域网/Tailscale IP 或域名。</p>
+      </div>
+
+      <div class="actions">
+        <button type="button" id="btn-connect" class="btn btn-primary">保存并连接</button>
+        <button type="button" id="btn-force" class="btn btn-ghost hidden">仍然尝试打开</button>
+      </div>
+      <button type="button" id="btn-reset" class="btn-link">恢复默认设置</button>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      // ===== 可调整的默认值 =====
+      var DEFAULT_MANUAL = 'http://100.90.173.118:8080'; // Tailscale IP: 家里/外面都能用
+      var AUTO_CANDIDATES = [
+        'http://100.90.173.118:8080',        // Tailscale IP（推荐，随时可用）
+        'http://192.168.1.101:8080',         // 家里局域网 IP
+        'http://dsh-server.tailacfa11.ts.net:8080' // Tailscale MagicDNS 域名
+      ];
+      var MODE_KEY = 'vs_server_mode';
+      var URL_KEY = 'vs_server_url';
+
+      var $ = function (id) { return document.getElementById(id); };
+      var viewLoading = $('view-loading');
+      var viewSettings = $('view-settings');
+      var loadingText = $('loading-text');
+      var errorBox = $('error-box');
+      var modeAutoBtn = $('mode-auto');
+      var modeManualBtn = $('mode-manual');
+      var autoPanel = $('auto-panel');
+      var manualPanel = $('manual-panel');
+      var candidatesBox = $('candidates');
+      var input = $('server-url');
+      var btnConnect = $('btn-connect');
+      var btnForce = $('btn-force');
+      var btnReset = $('btn-reset');
+
+      var formMode = 'auto';
+      var lastFailedUrl = '';
+      var busy = false;
+
+      function readSetting(key, fallback) {
+        try { return localStorage.getItem(key) || fallback; } catch (e) { return fallback; }
+      }
+      function writeSetting(key, value) {
+        try { localStorage.setItem(key, value); } catch (e) {}
+      }
+      function getMode() { return readSetting(MODE_KEY, 'auto') === 'manual' ? 'manual' : 'auto'; }
+      function getManualUrl() { return readSetting(URL_KEY, DEFAULT_MANUAL); }
+
+      function normalizeUrl(raw) {
+        var u = String(raw || '').trim().replace(/\/+$/, '');
+        if (!u) return '';
+        if (!/^https?:\/\//i.test(u)) u = 'http://' + u;
+        try {
+          var parsed = new URL(u);
+          if (!parsed.host) return '';
+          return parsed.origin + (parsed.pathname && parsed.pathname !== '/' ? parsed.pathname.replace(/\/+$/, '') : '');
+        } catch (e) { return ''; }
+      }
+
+      /** 探测某个地址是否可达：优先 no-cors fetch /api/health，失败再用 WebSocket 握手兜底 */
+      function reachable(base) {
+        return fetchProbe(base).then(function (ok) {
+          if (ok) return true;
+          return wsProbe(base);
+        });
+      }
+
+      function fetchProbe(base) {
+        return new Promise(function (resolve) {
+          var done = false;
+          var timer = null;
+          function finish(ok) {
+            if (done) return;
+            done = true;
+            if (timer) clearTimeout(timer);
+            resolve(ok);
+          }
+          try {
+            var ctrl = new AbortController();
+            timer = setTimeout(function () { try { ctrl.abort(); } catch (e) {} finish(false); }, 2500);
+            fetch(base + '/api/health', { mode: 'no-cors', cache: 'no-store', signal: ctrl.signal })
+              .then(function () { finish(true); })
+              .catch(function () { finish(false); });
+          } catch (e) { finish(false); }
+        });
+      }
+
+      function wsProbe(base) {
+        return new Promise(function (resolve) {
+          var done = false;
+          var ws = null;
+          var timer = null;
+          function finish(ok) {
+            if (done) return;
+            done = true;
+            if (timer) clearTimeout(timer);
+            try { if (ws) ws.close(); } catch (e) {}
+            resolve(ok);
+          }
+          try {
+            var u = new URL(base);
+            var proto = u.protocol === 'https:' ? 'wss:' : 'ws:';
+            ws = new WebSocket(proto + '//' + u.host + '/ws?userId=0');
+            timer = setTimeout(function () { finish(false); }, 3000);
+            ws.onopen = function () { finish(true); };
+            ws.onerror = function () { finish(false); };
+            ws.onclose = function () { finish(false); };
+          } catch (e) { finish(false); }
+        });
+      }
+
+      function navigateTo(base) {
+        window.location.replace(base + '/');
+      }
+
+      function showLoading(text) {
+        viewSettings.classList.add('hidden');
+        viewLoading.classList.remove('hidden');
+        loadingText.textContent = text || '正在连接服务器…';
+      }
+
+      function showError(message) {
+        errorBox.textContent = message || '';
+        if (message) errorBox.classList.add('show');
+        else errorBox.classList.remove('show');
+      }
+
+      function showSettings(errorMessage, failedUrl) {
+        viewLoading.classList.add('hidden');
+        viewSettings.classList.remove('hidden');
+        formMode = getMode();
+        input.value = getManualUrl();
+        renderMode();
+        showError(errorMessage || '');
+        lastFailedUrl = failedUrl || '';
+        btnForce.classList.toggle('hidden', !lastFailedUrl);
+        renderCandidates();
+      }
+
+      function renderMode() {
+        modeAutoBtn.classList.toggle('active', formMode === 'auto');
+        modeManualBtn.classList.toggle('active', formMode === 'manual');
+        autoPanel.classList.toggle('hidden', formMode !== 'auto');
+        manualPanel.classList.toggle('hidden', formMode !== 'manual');
+      }
+
+      function renderCandidates() {
+        candidatesBox.innerHTML = '';
+        AUTO_CANDIDATES.forEach(function (url) {
+          var div = document.createElement('div');
+          div.className = 'candidate';
+          div.textContent = url;
+          candidatesBox.appendChild(div);
+        });
+      }
+
+      function setBusy(value) {
+        busy = value;
+        btnConnect.disabled = value;
+        btnConnect.textContent = value ? '连接中…' : '保存并连接';
+        btnForce.disabled = value;
+        modeAutoBtn.disabled = value;
+        modeManualBtn.disabled = value;
+        input.disabled = value || formMode !== 'manual';
+      }
+
+      function connectAuto(showSettingsOnFail) {
+        showLoading('正在自动选择服务器…');
+        var index = 0;
+        function next() {
+          if (index >= AUTO_CANDIDATES.length) {
+            if (showSettingsOnFail) {
+              setBusy(false);
+              showSettings('未能自动连接到任何服务器。\n请确认 iPhone 已连接 Tailscale，或在下方手动填写服务器地址。', '');
+            }
+            return Promise.resolve(false);
+          }
+          var base = normalizeUrl(AUTO_CANDIDATES[index]);
+          index++;
+          loadingText.textContent = '正在尝试 ' + base + ' …';
+          return reachable(base).then(function (ok) {
+            if (ok) {
+              writeSetting(MODE_KEY, 'auto');
+              navigateTo(base);
+              return true;
+            }
+            return next();
+          });
+        }
+        return next();
+      }
+
+      function connectManual(base, force) {
+        showLoading('正在连接 ' + base + ' …');
+        var probe = force ? Promise.resolve(true) : reachable(base);
+        return probe.then(function (ok) {
+          if (ok) {
+            writeSetting(MODE_KEY, 'manual');
+            writeSetting(URL_KEY, base);
+            navigateTo(base);
+            return true;
+          }
+          setBusy(false);
+          showSettings('无法连接 ' + base + '。\n请检查地址是否正确、服务器是否运行、以及 Tailscale 是否已连接。', base);
+          return false;
+        });
+      }
+
+      function start() {
+        var query = window.location.search || '';
+        if (query.indexOf('settings') !== -1) {
+          showSettings('', '');
+          return;
+        }
+        var mode = getMode();
+        if (mode === 'manual') {
+          var base = normalizeUrl(getManualUrl());
+          if (!base) {
+            showSettings('保存的服务器地址无效，请重新填写。', '');
+            return;
+          }
+          connectManual(base, false);
+        } else {
+          connectAuto(true);
+        }
+      }
+
+      modeAutoBtn.addEventListener('click', function () {
+        if (busy) return;
+        formMode = 'auto';
+        showError('');
+        renderMode();
+      });
+      modeManualBtn.addEventListener('click', function () {
+        if (busy) return;
+        formMode = 'manual';
+        showError('');
+        renderMode();
+        input.disabled = false;
+        input.focus();
+      });
+      btnConnect.addEventListener('click', function () {
+        if (busy) return;
+        showError('');
+        if (formMode === 'auto') {
+          writeSetting(MODE_KEY, 'auto');
+          connectAuto(true);
+          return;
+        }
+        var base = normalizeUrl(input.value);
+        if (!base) {
+          showError('服务器地址无效，请输入 http:// 或 https:// 开头的完整地址。');
+          return;
+        }
+        input.value = base;
+        writeSetting(MODE_KEY, 'manual');
+        writeSetting(URL_KEY, base);
+        btnForce.classList.add('hidden');
+        setBusy(true);
+        showLoading('正在连接 ' + base + ' …');
+        connectManual(base, false);
+      });
+      btnForce.addEventListener('click', function () {
+        if (busy || !lastFailedUrl) return;
+        setBusy(true);
+        connectManual(lastFailedUrl, true);
+      });
+      btnReset.addEventListener('click', function () {
+        if (busy) return;
+        try {
+          localStorage.removeItem(MODE_KEY);
+          localStorage.removeItem(URL_KEY);
+        } catch (e) {}
+        formMode = 'auto';
+        input.value = DEFAULT_MANUAL;
+        showError('');
+        renderMode();
+      });
+
+      start();
+    })();
+  </script>
+</body>
+</html>

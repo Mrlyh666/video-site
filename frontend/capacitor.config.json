@@ -1,0 +1,11 @@
+{
+  "appId": "com.mrlyh.videosite",
+  "appName": "VideoSite",
+  "webDir": "capacitor-shell",
+  "server": {
+    "allowNavigation": ["*"]
+  },
+  "ios": {
+    "contentInset": "never"
+  }
+}

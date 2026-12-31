@@ -224,6 +224,8 @@ video-site/
 
 项目地图与开发规范见 `docs/architecture.md`、`docs/api.md`、`docs/data-model.md`、`docs/pitfalls.md`、`docs/deployment.md`、`AGENTS.md`。
 
+iOS 自签 App（Capacitor 壳 + 云构建 + 免费 Apple ID 签名安装）见 `docs/ios-self-host.md`。
+
 ## License
 
 MIT

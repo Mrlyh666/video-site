@@ -22,6 +22,9 @@
         <span>没有账号？</span>
         <a href="#" @click.prevent="router.push('/register')">去注册</a>
       </div>
+      <div v-if="isNative" class="native-server-row">
+        <a href="#" @click.prevent="openServerSettings">服务器设置</a>
+      </div>
     </div>
   </div>
 </template>
@@ -31,11 +34,17 @@ import { ref, reactive } from 'vue'
 import { useRouter } from 'vue-router'
 import { User, Lock } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
+import { Capacitor } from '@capacitor/core'
 import { useUserStore } from '../stores/user'
 
 const router = useRouter()
 const userStore = useUserStore()
 const formRef = ref()
+
+const isNative = Capacitor.isNativePlatform()
+function openServerSettings() {
+  window.location.href = 'capacitor://localhost/index.html?settings=1'
+}
 
 const form = reactive({
   username: '',
@@ -120,6 +129,15 @@ const handleLogin = async () => {
   margin-left: 4px;
 }
 .link-row a:hover {
+  text-decoration: underline;
+}
+.native-server-row {
+  text-align: center;
+  margin-top: 14px;
+  font-size: 12px;
+}
+.native-server-row a {
+  color: var(--yt-text-secondary);
   text-decoration: underline;
 }
 </style>
