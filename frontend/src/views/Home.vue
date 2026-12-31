@@ -32,12 +32,15 @@
           <p>暂无视频</p>
         </div>
       </div>
-      <div v-if="totalPages > 1" class="pagination">
+      <div v-if="total > 0" class="pagination">
         <el-pagination
           v-model:current-page="pageNum"
           :page-size="pageSize"
+          :page-sizes="PAGE_SIZE_OPTIONS"
           :total="total"
-          layout="prev, pager, next"
+          :hide-on-single-page="false"
+          layout="total, sizes, prev, pager, next, jumper"
+          @size-change="onSizeChange"
           @current-change="fetchVideos"
         />
       </div>
@@ -93,9 +96,17 @@ import VideoCard from '../components/VideoCard.vue'
 const videos = ref([])
 const loading = ref(false)
 const pageNum = ref(1)
-const pageSize = 20
+// 每页视频数：可切换，记在 localStorage 里（下次打开保持上次选择）
+const PAGE_SIZE_OPTIONS = [12, 20, 40, 60]
+const PAGE_SIZE_KEY = 'video_page_size'
+const DEFAULT_PAGE_SIZE = 20
+function loadPageSize() {
+  const saved = Number(localStorage.getItem(PAGE_SIZE_KEY))
+  return PAGE_SIZE_OPTIONS.includes(saved) ? saved : DEFAULT_PAGE_SIZE
+}
+const pageSize = ref(loadPageSize())
 const total = ref(0)
-const totalPages = computed(() => Math.ceil(total.value / pageSize))
+const totalPages = computed(() => Math.ceil(total.value / pageSize.value))
 const sortBy = ref('latest')
 // 「换一换」之后列表是随机的，再点当前标签要能回到该标签的排序
 const shuffled = ref(false)
@@ -265,7 +276,7 @@ function handleDeleteTag(tag) {
 async function fetchVideos() {
   loading.value = true
   try {
-    const params = { pageNum: pageNum.value, pageSize: pageSize, sortBy: sortBy.value }
+    const params = { pageNum: pageNum.value, pageSize: pageSize.value, sortBy: sortBy.value }
     // 选中的是视频标签时按标签名筛选；排序方式仍是当前 sortBy
     if (activeTag.value?.tag) {
       params.tag = activeTag.value.tag
@@ -286,7 +297,7 @@ async function shuffleVideos() {
   try {
     pageNum.value = 1
     const res = await request.get('/videos', {
-      params: { pageNum: pageNum.value, pageSize: pageSize, sortBy: 'random' }
+      params: { pageNum: pageNum.value, pageSize: pageSize.value, sortBy: 'random' }
     })
     const data = res.data
     videos.value = data.records || []
@@ -297,6 +308,15 @@ async function shuffleVideos() {
   } finally {
     loading.value = false
   }
+}
+
+// 切换每页显示数量：回到第 1 页重新拉取，并持久化选择
+function onSizeChange(size) {
+  pageSize.value = size
+  localStorage.setItem(PAGE_SIZE_KEY, String(size))
+  pageNum.value = 1
+  shuffled.value = false
+  fetchVideos()
 }
 
 function changeSort(tag) {
@@ -442,6 +462,8 @@ onUnmounted(() => {
   display: flex;
   justify-content: center;
   margin-top: 40px;
+  flex-wrap: wrap;
+  gap: 8px 0;
 }
 
 /* 换一换浮动按钮 */
@@ -533,6 +555,13 @@ onUnmounted(() => {
     bottom: 16px;
     padding: 10px 14px;
     font-size: 13px;
+  }
+  /* 分页条小屏：隐藏跳页输入，避免溢出 */
+  .pagination :deep(.el-pagination__jump) {
+    display: none;
+  }
+  .pagination :deep(.el-pagination__total) {
+    margin-right: 4px;
   }
   .shuffle-fab-label {
     display: none;
